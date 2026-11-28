@@ -122,6 +122,8 @@
     .ch.done { color: var(--listen); background: var(--listen-soft); border-color: color-mix(in srgb, var(--listen) 45%, transparent); }
     /* 들은 장은 색만이 아니라 ✓ 로도 — 색을 못 가려도 보이게(디자인 노트 19) */
     .ch.done::after { content: "✓"; position: absolute; top: 3px; right: 6px; font-size: 11px; font-weight: 800; }
+    /* 두 번 넘게 끝까지 들은 장 — ✓ 옆에 횟수(v5.35.0) */
+    .ch.done[data-n]::after { content: "✓" attr(data-n); right: 4px; }
     .ch.now { background: var(--listen); color: var(--on-listen); border-color: var(--listen); }
     /* 성경읽기에서 읽은 장 — 왼쪽 위 작은 점(듣기와는 다른 기록 · 설계 13항 ③) */
     .ch .rd { position: absolute; top: 5px; left: 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--read); }
@@ -212,11 +214,11 @@
   <script src="js/version.js?v=1"></script>
   <script src="js/tags.js?v=16"></script>
   <script src="js/praise-store.js?v=11"></script>
-  <script src="js/tj-audio.js?v=5"></script>
+  <script src="js/tj-audio.js?v=6"></script>
   <script src="js/play-relay.js?v=1"></script>
   <script src="js/play-engine.js?v=7"></script>
   <script src="js/backup-core.js?v=5"></script>
   <script src="js/backup-ui.js?v=1"></script>
-  <script src="js/listen-app.js?v=7"></script>
+  <script src="js/listen-app.js?v=8"></script>
 </body>
 </html>

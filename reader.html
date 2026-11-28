@@ -166,6 +166,8 @@
   .rw { border-radius: 3px; padding: 0 1px; }
   /* 형광펜 모드에서는 탭이 OS 텍스트선택(복사/공유 팝업)으로 가로채이지 않도록 차단 */
   body.hl-mode #reader { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: pan-y; }
+  /* 화잇 저서도 같게 — 없으면 옆으로 끄는 손가락을 화면이 글자 선택·밀기로 가로채 드래그 칠하기가 끊겼다(v5.35.0, 대표 보고) */
+  body.hl-mode #egw-body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: pan-y; }
   .rsp { display: inline; }
   body.hl-mode #reader .rw { cursor: pointer; }
   body.hl-mode #reader .rw:active { outline: 1px dashed var(--gold); }
@@ -428,6 +430,10 @@
 
   /* ── 오버레이/시트 ── */
   .overlay { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 50; background: rgba(0,0,0,0.55); display: none; align-items: flex-end; justify-content: center; }
+  /* 화잇 저서 화면에서 🔍 로 열면 그 위에 떠야 한다 — 결과를 누르면 검색만 닫히고 저서 화면이 그 쪽으로 간다(v5.35.0) */
+  #search-overlay { z-index: 55; }
+  .egw-hit { animation: egwHit 2.4s ease-out 1; border-radius: 6px; }
+  @keyframes egwHit { 0% { background: rgba(201,168,76,0.45); } 100% { background: transparent; } }
   .overlay.show { display: flex; }
   .sheet { width: 100%; max-width: var(--sheet-w); max-height: 90vh; max-height: 90dvh; background: var(--bg2); border: 1px solid var(--line); border-bottom: none; border-radius: 16px 16px 0 0; display: flex; flex-direction: column; animation: slideup 0.22s ease; }
   @keyframes slideup { from { transform: translateY(28px); opacity: 0.5; } to { transform: none; opacity: 1; } }
@@ -981,13 +987,14 @@
 <div class="overlay" id="search-overlay">
   <div class="sheet" style="height:90vh; height:90dvh">
     <div class="sheet-head">
-      <span class="sheet-title">성구 검색</span>
+      <span class="sheet-title" id="search-title">성구 검색</span>
       <button class="sheet-x" onclick="closeSearch()">✕</button>
     </div>
     <div class="goto-toprow">
       <div class="seg" id="search-source">
         <button data-s="bible" class="on" onclick="setSearchSource('bible')">성경</button>
         <button data-s="cmt" onclick="setSearchSource('cmt')">주석</button>
+        <button data-s="egw" onclick="setSearchSource('egw')">화잇</button>
       </div>
       <select class="goto-select" id="search-version" style="flex:1"></select>
     </div>
@@ -1162,6 +1169,7 @@
       </span>
       <button class="egw-nav-btn" id="egw-hl" onclick="toggleHlPalette()" title="형광펜">🖍</button>
       <button class="egw-nav-btn listen-btn" id="egw-listen" onclick="listenEgw()" title="이 장 듣기 (tojesus 화잇 오디오)">👂</button>
+      <button class="egw-nav-btn" id="egw-search" onclick="egwOpenSearch()" title="화잇 저서 검색">🔍</button>
       <button class="egw-nav-btn" id="egw-toc" onclick="egwToggleToc()">목차</button>
       <span class="egw-modes" id="egw-modes" style="display:none">
         <button data-m="ko" onclick="egwSetMode('ko')">한</button
@@ -1269,7 +1277,7 @@
 <script src="js/card-composer.js?v=4"></script>
 <script src="js/praise-store.js?v=11"></script>
 <script src="js/play-relay.js?v=1"></script>
-<script src="js/tj-audio.js?v=5"></script>
+<script src="js/tj-audio.js?v=6"></script>
 <script src="js/play-engine.js?v=7"></script>
 <script src="js/reader-listen.js?v=7"></script>
 <script src="js/relay-bar.js?v=5"></script>
@@ -1939,6 +1947,24 @@ function makeSnippet(plain, terms) {
 
 async function fillSearchVersions() {
   const sel = $("#search-version");
+  // 화잇 저서는 구약·신약 고르기가 없다 — 숨긴다. 창 제목도 출처에 맞게(v5.35.0)
+  $("#search-scope").style.display = _searchSource === "egw" ? "none" : "";
+  $("#search-title").textContent = _searchSource === "egw" ? "화잇 저서 검색" : _searchSource === "cmt" ? "주석 검색" : "성구 검색";
+  if (_searchSource === "egw") {
+    let books = []; try { books = await egwShelf(); } catch (e) {}
+    if (!books.length) { sel.innerHTML = `<option value="">(불러온 화잇 저서 없음)</option>`; return; }
+    const hasKo = books.some(b => b.ko), hasEn = books.some(b => b.en);
+    let html = "";
+    if (hasKo) html += `<option value="all:ko">📚 화잇 저서 전체 (한글 ${books.filter(b => b.ko).length}권)</option>`;
+    if (hasEn) html += `<option value="all:en">📚 화잇 저서 전체 (영문 ${books.filter(b => b.en).length}권)</option>`;
+    books.forEach(b => {
+      if (b.ko) html += `<option value="${escapeHtml(b.ko)}">白 ${escapeHtml(EgwLink.codeLabel(b.code))} (한글)</option>`;
+      if (b.en) html += `<option value="${escapeHtml(b.en)}">白 ${escapeHtml(EgwLink.codeLabel(b.code))} (영문)</option>`;
+    });
+    sel.innerHTML = html;
+    if (_egwSearchPick && [...sel.options].some(o => o.value === _egwSearchPick)) sel.value = _egwSearchPick;
+    return;
+  }
   if (_searchSource === "cmt") {
     let cs = []; try { cs = await listCommentaries(); } catch (e) {}
     if (!cs.length) { sel.innerHTML = `<option value="">(불러온 주석 없음)</option>`; return; }
@@ -1988,7 +2014,7 @@ function showHistory() {
   if (!h.length) { box.innerHTML = `<div class="reader-msg" style="font-size:13px">찾을 말을 입력하고 [검색]을 누르세요.<br><small>검색하면 최근 10개가 여기에 남습니다.</small></div>`; return; }
   box.innerHTML = `<div class="search-sum">🕘 최근 검색</div>` + h.map((x, i) =>
     `<div class="hist-item">
-       <div class="hist-info"><span class="hist-term">${escapeHtml(x.term)}</span><span class="hist-meta">${x.source === "cmt" ? "주석 " : ""}${escapeHtml(verNameShort(x.version))} · ${scopeKo(x.scope)}${x.prox ? " · 5어절" : ""}</span></div>
+       <div class="hist-info"><span class="hist-term">${escapeHtml(x.term)}</span><span class="hist-meta">${x.source === "egw" ? "화잇 " + escapeHtml(egwSearchLabel(x.version)) : (x.source === "cmt" ? "주석 " : "") + escapeHtml(verNameShort(x.version))} · ${scopeKo(x.scope)}${x.prox ? " · 5어절" : ""}</span></div>
        <button class="hist-btn view" onclick="reSearch(${i})">보기</button>
        <button class="hist-btn del" onclick="delHist(${i})">삭제</button>
      </div>`).join("");
@@ -2014,6 +2040,7 @@ async function runSearch() {
   if (_searching) return;
   const term = ($("#search-input").value || "").trim();
   if (!term) return;
+  if (_searchSource === "egw") return runEgwSearch(term);
   const source = _searchSource;
   const version = $("#search-version").value;
   if (!version) { showToast(source === "cmt" ? "주석(.cdb)을 먼저 불러오세요 — 설정 ⚙ → 성경 DB 관리" : "역본이 없습니다"); return; }
@@ -2070,6 +2097,124 @@ function renderSearchResults(res, terms, occ, single, capped, source, prox) {
   box.innerHTML = back + summary + items + note;
 }
 function jumpFromSearch(bookIdx, chapter, verse) { closeSearch(); applyGoto(bookIdx, chapter, verse, { atTop: true }); }
+
+// ═══════════════════════════════════════════
+// 화잇 저서 검색 (v5.35.0, 대표 요청) — 책 하나 또는 넣어 둔 화잇 저서 전체에서
+// ═══════════════════════════════════════════
+// 성경 검색 화면을 그대로 쓴다(출처 [화잇]). 찾는 단위는 문단 — 저서에는 절이 없다.
+// 전체를 찾을 때는 책을 하나씩 열어 찾고, 원래 열려 있지 않던 책은 곧바로 닫는다 — 모두 열어 두면 메모리가 크게 든다.
+// 영문은 대소문자를 가리지 않는다.
+let _egwSearchPick = null;   // 🔍 로 열 때 고를 대상(지금 책)
+function egwSearchLabel(v) {
+  const s = String(v || "");
+  if (s === "all:ko") return "전체 (한글)";
+  if (s === "all:en") return "전체 (영문)";
+  const ko = s.startsWith("egw:ko_");
+  return EgwLink.codeLabel(s.replace(/^egw:(ko_)?/, "")) + (ko ? " (한글)" : " (영문)");
+}
+// 화잇 저서 화면의 🔍 — 지금 보는 책(보는 말)을 고른 채로 검색을 연다. 책 목록에서는 전체
+async function egwOpenSearch() {
+  const g = state._egw;
+  _egwSearchPick = g ? ((g.mode === "en" ? g.ids.en : (g.ids.ko || g.ids.en)) || "all:ko") : "all:ko";
+  _searchSource = "egw";
+  openSearch();
+}
+const EGW_SEARCH_MAX = 300;
+async function runEgwSearch(term) {
+  const pick = $("#search-version").value;
+  if (!pick) { showToast("화잇 저서(.wdb)를 먼저 불러오세요 — 설정 ⚙ → 성경 DB 관리"); return; }
+  const terms = term.split(/\s+/).filter(Boolean);
+  const lower = terms.map(t => t.toLowerCase());
+  const single = terms.length === 1;
+  const prox = $("#search-prox").checked && !single;
+  const match = makeMatcher(lower, prox);
+  let ids;
+  if (pick.startsWith("all:")) {
+    const lang = pick.slice(4);
+    ids = (await egwShelf()).map(b => b[lang]).filter(Boolean);
+  } else ids = [pick];
+  const box = $("#search-results");
+  const res = []; let occ = 0;
+  _searching = true; $("#search-go").textContent = "…";
+  try {
+    for (let i = 0; i < ids.length && res.length < EGW_SEARCH_MAX; i++) {
+      const id = ids[i];
+      box.innerHTML = `<div class="reader-msg" style="font-size:13px">검색 중… ${i + 1}/${ids.length}권</div>`;
+      const wasOpen = !!_sqlDbs[id];
+      try {
+        const db = await openBdb(id);
+        // 첫 낱말이 든 쪽만 먼저 추린다(SQLite LIKE — 영문 대소문자 무시)
+        const st = db.prepare("SELECT page, chapter, ptext FROM Egw WHERE ptext LIKE ? ORDER BY page");
+        st.bind(["%" + terms[0] + "%"]);
+        const code = id.replace(/^egw:(ko_)?/, ""), lang = id.startsWith("egw:ko_") ? "ko" : "en";
+        while (st.step() && res.length < EGW_SEARCH_MAX) {
+          const [page, chapter, ptext] = st.get();
+          egwParas(ptext, chapter).forEach((para, pi) => {
+            if (res.length >= EGW_SEARCH_MAX) return;
+            const low = para.toLowerCase();
+            if (!match(low)) return;
+            res.push({ id, code, lang, page, pi, text: para });
+            if (single) occ += low.split(lower[0]).length - 1;
+          });
+        }
+        st.free();
+      } finally {
+        // 원래 열려 있지 않던 책은 닫는다 — 지금 보는 책은 그대로
+        const keep = wasOpen || (state._egw && (state._egw.ids.ko === id || state._egw.ids.en === id));
+        if (!keep && _sqlDbs[id]) { try { _sqlDbs[id].close(); } catch (e) { /* 이미 닫힘 */ } delete _sqlDbs[id]; }
+      }
+    }
+  } catch (e) {
+    box.innerHTML = `<div class="reader-msg">검색 실패: ${escapeHtml(e.message)}</div>`;
+    _searching = false; $("#search-go").textContent = "검색"; return;
+  }
+  _searching = false; $("#search-go").textContent = "검색";
+  addHist(term, pick, "all", "egw", prox);
+  renderEgwResults(res, terms, occ, single, res.length >= EGW_SEARCH_MAX, pick, prox);
+}
+// 대소문자를 가리지 않고 칠한다(영문)
+function _egwMark(text, terms) {
+  let h = escapeHtml(text);
+  terms.forEach(t => {
+    const te = escapeHtml(t); if (!te) return;
+    h = h.replace(new RegExp(te.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), m => `<mark>${m}</mark>`);
+  });
+  return h;
+}
+function _egwSnippet(text, terms) {
+  const low = text.toLowerCase();
+  let idx = -1;
+  terms.forEach(t => { const i = low.indexOf(t.toLowerCase()); if (i >= 0 && (idx < 0 || i < idx)) idx = i; });
+  if (idx < 0) idx = 0;
+  const start = Math.max(0, idx - 45), end = Math.min(text.length, start + 170);
+  return (start > 0 ? "…" : "") + text.slice(start, end) + (end < text.length ? "…" : "");
+}
+let _egwResults = [];
+function renderEgwResults(res, terms, occ, single, capped, pick, prox) {
+  const box = $("#search-results");
+  const back = `<div class="search-back" onclick="showHistory()">← 최근 검색으로</div>`;
+  if (!res.length) { box.innerHTML = back + `<div class="reader-msg" style="font-size:13px">검색 결과가 없습니다.</div>`; return; }
+  _egwResults = res;
+  const books = new Set(res.map(r => r.code)).size;
+  const extra = single ? ` · "${escapeHtml(terms[0])}" <b>${occ}</b>회` : (prox ? ` · 5어절 이내` : ` · 모두 포함`);
+  const summary = `<div class="search-sum">화잇 ${escapeHtml(egwSearchLabel(pick))} · <b>${res.length}${capped ? "+" : ""}</b>문단${books > 1 ? ` · ${books}권` : ""}${extra}</div>`;
+  const items = res.map((r, i) =>
+    `<div class="search-item" onclick="jumpEgwFromSearch(${i})"><span class="si-ref">${escapeHtml(EgwLink.codeLabel(r.code))} ${r.page}</span>` +
+    `<span class="si-text">${_egwMark(_egwSnippet(r.text, terms), terms)}</span></div>`).join("");
+  const note = capped ? `<div class="reader-msg" style="font-size:12px">처음 ${EGW_SEARCH_MAX}개만 표시합니다.</div>` : "";
+  box.innerHTML = back + summary + items + note;
+}
+// 결과를 누르면 그 책·그 말·그 쪽을 펴고, 그 문단으로 내려가 잠깐 밝힌다
+async function jumpEgwFromSearch(i) {
+  const r = _egwResults[i]; if (!r) return;
+  closeSearch();
+  const ids = await egwIds(r.code);
+  state._egw = { code: r.code, ids, mode: egwFitMode(ids, r.lang), page: r.page, endPage: r.page };
+  $("#egw-overlay").classList.add("show");
+  await renderEgwPage();
+  const el = document.querySelector(_egwSel(r.id, r.page, r.pi));
+  if (el) { el.scrollIntoView({ block: "center" }); el.classList.add("egw-hit"); setTimeout(() => el.classList.remove("egw-hit"), 2600); }
+}
 
 // ═══════════════════════════════════════════
 // 역본 목록 순서 (사용자 .bdb 순서 저장)
