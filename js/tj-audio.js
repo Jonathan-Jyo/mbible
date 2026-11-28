@@ -7,11 +7,12 @@
 //   소리는 "/_tojesus_/경로" 로 부르면 안드로이드가 그 자리에서 흘려 준다(TojesusMedia.java).
 //
 //   이어 듣기 — 파일마다 들은 자리를 기억한다(긴 설교·오디오북). 끝까지 들으면 「들음」으로 남긴다.
+//   「들음」은 한 번 붙으면 계속 남고, 끝까지 들을 때마다 횟수(count)가 는다(v5.35.0 — 다시 들으면 떼어 내던 것을 바꿈)
 //   엔진 화면(player.html)과 오디오 화면이 같은 저장소(localStorage)를 본다.
 // ─────────────────────────────────────────────────────────────────────
 const TjAudio = (() => {
   const PREFIX = "tj:";
-  const POS_KEY = "bible-listen-pos";     // { 경로: { pos, dur, done, at } }
+  const POS_KEY = "bible-listen-pos";     // { 경로: { pos, dur, done, count, at } } — count: 끝까지 들은 횟수
   const LAST_KEY = "bible-listen-last";   // { list:[경로…], rel, at, title } — 「이어 듣기」
   const POS_MAX = 5000;                   // 기억해 둘 파일 수(성경 한 역본 1,189장) — 넘으면 오래된 것부터 지운다
   const RESUME_MIN_SEC = 5;               // 이보다 앞이면 처음부터
@@ -74,12 +75,17 @@ const TjAudio = (() => {
 
   const positions = () => _load(POS_KEY, {});
   function posOf(rel) { return positions()[rel] || null; }
+  /** 끝까지 들은 횟수 — 옛 기록(count 없음)은 들음이면 1 */
+  function countOf(p) { return p ? (p.count || (p.done ? 1 : 0)) : 0; }
+  /** 「✓ 들음」 꼬리표 — 두 번 넘게 들었으면 「✓ 3번 들음」 */
+  function doneLabel(p) { const n = countOf(p); return n >= 2 ? `✓ ${n}번 들음` : "✓ 들음"; }
   function savePos(rel, pos, dur, done) {
     const all = positions();
-    // 「들음」은 끝까지 들었을 때 붙고, 다시 듣기 시작해 앞부분을 넘기면 떼어 낸다 — 이어 듣기가 그 자리로 가게
+    // 「들음」은 끝까지 들었을 때 붙고 다시 들어도 그대로 남는다. 끝까지 들을 때마다 횟수가 하나 는다(v5.35.0).
+    // 다시 듣는 중이면 pos 에 그 자리가 남아 이어 듣기가 그리로 간다(done 이면서 pos > 0 = 다시 듣는 중)
     const was = all[rel] || {};
-    const relistening = !done && pos > RESUME_MIN_SEC;
-    all[rel] = { pos: done ? 0 : Math.round(pos), dur: Math.round(dur || 0), done: !!done || (!!was.done && !relistening), at: Date.now() };
+    const count = (was.count || (was.done ? 1 : 0)) + (done ? 1 : 0);
+    all[rel] = { pos: done ? 0 : Math.round(pos), dur: Math.round(dur || 0), done: !!done || !!was.done, count, at: Date.now() };
     const keys = Object.keys(all);
     if (keys.length > POS_MAX) keys.sort((a, b) => all[a].at - all[b].at).slice(0, keys.length - POS_MAX).forEach(k => delete all[k]);
     _save(POS_KEY, all);
@@ -123,6 +129,6 @@ const TjAudio = (() => {
   }
 
   return { PREFIX, AUDIO_EXT, isId, relOf, idOf, urlOf, titleOf, chapterLabel, dropNum, numOf, stripExt, chapterOf, chapterMap,
-           positions, posOf, savePos, resumeAt, last, setLast, clearAll,
+           positions, posOf, countOf, doneLabel, savePos, resumeAt, last, setLast, clearAll,
            LANG_NAME, folderLang, bibleVer, setBibleVer };
 })();

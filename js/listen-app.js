@@ -91,8 +91,11 @@
   function fileMeta(rel) {
     const p = A.posOf(rel);
     if (!p) return { cls: "", meta: "", pct: 0 };
-    if (p.done) return { cls: "done", meta: "✓ 들음", pct: 0 };
-    return { cls: "", meta: p.dur ? `${mmss(p.pos)} / ${mmss(p.dur)}` : mmss(p.pos), pct: p.dur ? Math.min(1, p.pos / p.dur) : 0 };
+    const at = p.pos ? (p.dur ? `${mmss(p.pos)} / ${mmss(p.dur)}` : mmss(p.pos)) : "";
+    const pct = p.pos && p.dur ? Math.min(1, p.pos / p.dur) : 0;
+    // 들은 것은 늘 「✓ 들음」(횟수) — 다시 듣는 중이면 그 자리도 함께(v5.35.0)
+    if (p.done) return { cls: "done", meta: A.doneLabel(p) + (at ? ` · ${at}` : ""), pct };
+    return { cls: "", meta: at, pct };
   }
 
   function renderResume() {
@@ -105,7 +108,7 @@
       <div style="flex:1;min-width:0">
         <div class="rk">이어 듣기</div>
         <div class="rt">${esc(L.title || A.titleOf(L.rel))}</div>
-        <div class="rs">${p.done ? "끝까지 들었습니다 — 다음 파일부터" : p.pos ? `${mmss(p.pos)}${p.dur ? " / " + mmss(p.dur) : ""}부터` : "처음부터"}</div>
+        <div class="rs">${p.done && !p.pos ? "끝까지 들었습니다 — 다음 파일부터" : p.pos ? `${mmss(p.pos)}${p.dur ? " / " + mmss(p.dur) : ""}부터` : "처음부터"}</div>
       </div>
       <button class="rplay" aria-label="이어 듣기">▶</button>
       <div class="rbar"><i style="transform:scaleX(${pct})"></i></div>
@@ -118,7 +121,7 @@
     if (!L || !Array.isArray(L.list) || !L.list.length) return;
     let start = L.rel;
     const p = A.posOf(start);
-    if (p && p.done) {                                  // 다 들은 것이면 다음 것부터
+    if (p && p.done && !p.pos) {                        // 다 들은 것이면 다음 것부터(다시 듣는 중이면 그 자리부터)
       const i = L.list.indexOf(start);
       if (i >= 0 && i + 1 < L.list.length) start = L.list[i + 1];
     }
@@ -230,9 +233,10 @@
           const m = fileMeta(rel), n = nums[rel];
           const rd = book && n != null && reads[`${book}|${n}`];
           if (rd) anyRead = true;
-          return `<button class="ch ${m.cls}${rel === now ? " now" : ""}" data-file="${esc(rel)}" aria-label="${n}장${m.meta ? " " + m.meta : ""}${rd ? " · 성경읽기에서 읽음" : ""}">${rd ? `<i class="rd" aria-hidden="true"></i>` : ""}${n != null ? n : "?"}${m.pct ? `<i class="pb" style="transform:scaleX(${m.pct})"></i>` : ""}</button>`;
+          const cnt = A.countOf(A.posOf(rel));   // 끝까지 들은 횟수 — 2번 넘으면 칸 오른쪽 위 ✓ 옆에 숫자(v5.35.0)
+          return `<button class="ch ${m.cls}${rel === now ? " now" : ""}"${cnt >= 2 ? ` data-n="${cnt}"` : ""} data-file="${esc(rel)}" aria-label="${n}장${m.meta ? " " + m.meta : ""}${rd ? " · 성경읽기에서 읽음" : ""}">${rd ? `<i class="rd" aria-hidden="true"></i>` : ""}${n != null ? n : "?"}${m.pct ? `<i class="pb" style="transform:scaleX(${m.pct})"></i>` : ""}</button>`;
         }).join("");
-        html += `<div class="legend"><span>✓ 들음</span>${anyRead ? `<span><i class="dot"></i>성경읽기에서 읽음</span>` : ""}</div>`;
+        html += `<div class="legend"><span>✓ 들음 · ✓2 두 번</span>${anyRead ? `<span><i class="dot"></i>성경읽기에서 읽음</span>` : ""}</div>`;
         html += `<div class="chapters">${cells}</div>`;
       } else {
         html += files.map(rel => {
