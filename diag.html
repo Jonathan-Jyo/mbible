@@ -294,13 +294,14 @@
     if (!pl.length) row("소리 기록", "기록", "없음", "ok");
     for (var k = 0; k < pl.length; k++) {
       var e = pl[k], d = new Date(e.at);
-      var what = (e.kind === "retry" ? "끊겨서 그 자리부터 다시 받음 — " : "") +
+      var what = e.kind === "stall" ? "멈칫 " + (Math.round((e.ms || 0) / 100) / 10) + "초 — 음원을 받기를 기다림(버퍼링)" :
+        (e.kind === "retry" ? "끊겨서 그 자리부터 다시 받음 — " : "") +
         (e.kind === "error" || e.kind === "retry" ? "오류 " + e.code + " " + (MEDIA_ERR[e.code] || "") + (e.msg ? " — " + e.msg : "")
         : "다 듣기 전에 끝남");
       row("소리 기록", (d.getMonth() + 1) + "/" + d.getDate() + " " + d.toTimeString().slice(0, 8) + " · " + e.page,
         what + " · " + e.pos + "초 / " + (e.dur < 0 ? "?" : e.dur + "초") + " · 상태 " + e.net + "/" + e.ready + " · " + (e.title || e.file), "no");
     }
-    if (pl.length) warn.push("소리가 " + pl.length + "번 중간에 끊겼습니다(다시 받은 것 포함) — 「소리 기록」을 보세요");
+    if (pl.length) warn.push("소리가 " + pl.length + "번 중간에 끊겼습니다(다시 받기·멈칫 포함) — 「소리 기록」을 보세요");
   } catch (e2) { row("소리 기록", "기록", "읽지 못함", "mid"); }
 
   // 이 앱이 남긴 로그의 경고·오류 끝부분(앱은 제 몫만 읽는다 — 안드로이드가 앱을 정리한 기록은 없다)
