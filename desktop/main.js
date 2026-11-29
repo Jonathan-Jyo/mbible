@@ -16,6 +16,9 @@ const { createHymnTree } = require("./lib/hymn-tree.js");
 const { createRelay } = require("./lib/engine-relay.js");
 
 const SMOKE = process.argv.includes("--smoke");
+const E2E = process.argv.includes("--e2e");
+// 시험 때 대표 기억(설정·저장소)을 건드리지 않게 따로 쓰는 자리
+if (process.env.DESKTOP_USER_DATA) app.setPath("userData", process.env.DESKTOP_USER_DATA);
 const START = "app://local/index.html";
 const ENGINE = "app://local/player.html";
 const WWW = path.join(__dirname, "www");
@@ -96,7 +99,7 @@ function createEngine() {
 
 function createMain() {
   mainWin = new BrowserWindow({
-    width: 1200, height: 860, minWidth: 900, minHeight: 640, show: !SMOKE,
+    width: 1200, height: 860, minWidth: 900, minHeight: 640, show: !SMOKE && !E2E,
     title: "항상예수께로", backgroundColor: "#ffffff",
     webPreferences: { preload: path.join(__dirname, "preload-app.js") }
   });
@@ -158,6 +161,8 @@ app.whenReady().then(() => {
   createEngine();
   createMain();
   if (SMOKE) smoke().catch(e => { console.error(e); app.exit(1); });
+  if (E2E) mainWin.webContents.once("did-finish-load", () =>
+    require("./test/e2e-" + ({ rereg: "rereg", backup: "backup" }[process.env.DESKTOP_E2E_CASE] || "listen") + ".js")({ app, mainWin, tj, dir: process.env.DESKTOP_E2E_TJ }));
 });
 
 app.on("window-all-closed", () => app.quit());

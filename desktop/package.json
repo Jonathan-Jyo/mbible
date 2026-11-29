@@ -5,7 +5,8 @@
   "main": "main.js",
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "smoke": "electron . --smoke"
+    "smoke": "electron . --smoke",
+    "e2e": "electron . --e2e"
   },
   "devDependencies": {
     "electron": "45.3.2",
