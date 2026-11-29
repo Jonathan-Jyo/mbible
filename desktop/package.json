@@ -11,5 +11,41 @@
   "devDependencies": {
     "electron": "45.3.2",
     "electron-builder": "26.18.0"
-  }
+  },
+  "build": {
+    "appId": "com.jonathan.biblemem.desktop",
+    "productName": "AlwaysToJesus",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload-app.js",
+      "preload-engine.js",
+      "lib/**",
+      "www/**",
+      "package.json",
+      "!test/**"
+    ],
+    "asar": true,
+    "mac": {
+      "category": "public.app-category.lifestyle",
+      "icon": "build/icon.png",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "target": [
+        "dmg"
+      ],
+      "extendInfo": {
+        "CFBundleDisplayName": "항상예수께로"
+      }
+    },
+    "dmg": {
+      "title": "항상예수께로 ${version}",
+      "artifactName": "항상예수께로-맥-${version}-${arch}.${ext}"
+    }
+  },
+  "version": "0.0.0"
 }
