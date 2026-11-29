@@ -1679,7 +1679,8 @@
     }
 
     $("#set-collect-btn").addEventListener("click", async () => {
-      if (!saf()) {                                          // 브라우저
+      // 브라우저 · 맥 판 — 맥 판에는 폴더를 통째로 넘겨받는 장치(HymnTree.pick)가 없어 브라우저 폴더 창을 쓴다
+      if (!saf() || window.DESKTOP_EDITION) {
         const fi = $("#folder-input");
         if ("webkitdirectory" in fi) fi.click();             // PC 브라우저
         else { toast("여러 곡을 한 번에 선택해 주세요"); $("#files-input").click(); }
@@ -1800,7 +1801,8 @@
     $("#settings-close").addEventListener("click", () => $("#settings-overlay").classList.remove("show"));
     $("#alarm-btn").addEventListener("click", openAlarmSheet);
     // 아래 메뉴의 ⏰ 찬양 알람 — 앱(APK)에서만. 브라우저에서는 울리지 않으니 감춘다(⚙ 설정에는 그대로 있다)
-    if (window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform()) $("#alarm-btn").hidden = false;
+    //   맥 판에는 알람 장치(PraiseAlarm)가 없다 — 그 부품이 있을 때만 보인다
+    if (window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform() && Capacitor.Plugins && Capacitor.Plugins.PraiseAlarm) $("#alarm-btn").hidden = false;
     // 곡 설정의 ⏰ 는 알람 창으로 곧장 — 설정을 한 번 더 거치면 찾지 못했다(알람 창은 한 벌뿐이다)
     $("#plan-alarm-link").addEventListener("click", () => { $("#plan-overlay").classList.remove("show"); openAlarmSheet(); });
     $("#alarm-close").addEventListener("click", closeAlarmSheet);

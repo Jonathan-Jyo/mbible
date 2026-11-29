@@ -13,7 +13,7 @@ window.APP_VERSION = { name: "5.36.5", light: "3.36.5", mini: "4.36.3", code: 16
 (function () {
   function fill() {
     const V = window.APP_VERSION;
-    const v = "v" + (window.MINI_EDITION ? V.mini : window.LIGHT_EDITION ? V.light : V.name);
+    const v = "v" + (window.MINI_EDITION ? V.mini : window.LIGHT_EDITION ? V.light : V.name) + (window.DESKTOP_EDITION ? " · 맥" : "");
     document.querySelectorAll("[data-app-ver]").forEach(el => { el.textContent = v; });
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", fill);

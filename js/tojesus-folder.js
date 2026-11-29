@@ -200,7 +200,7 @@ const Tojesus = (() => {
       catch (e) { console.warn("[재등록] 남은 임시 파일을 치우지 못했습니다", f.path, e); }
     }
     // ③-1 기록 첨부의 예전 자리(문서/항상예수께로)에 남은 파일을 tojesus/attach 로 옮긴다(v5.33.0)
-    if (P.attachMigrate && st.writable) {
+    if (P.attachMigrate && st.writable && !window.DESKTOP_EDITION) {   // 맥 판에는 옛 첨부 자리가 없다
       try {
         const m = await P.attachMigrate();
         if (m && !m.none) rep.attach = m;
@@ -486,7 +486,7 @@ const TojesusUI = (() => {
       <div class="desc" id="tj-where"></div>
       <div class="acts" style="margin-top:6px">
         <button class="b-gold" id="tj-rereg">🔄 재등록</button>
-        <button class="b-ghost" id="tj-zip">🗜 압축파일 넣기</button>
+        ${window.DESKTOP_EDITION ? "" : `<button class="b-ghost" id="tj-zip">🗜 압축파일 넣기</button>`}
       </div>
       <div class="tj-bar" id="tj-bar" hidden><i id="tj-bar-fill"></i></div>
       <div class="desc" id="tj-status" style="margin:8px 0 0"></div>
@@ -500,7 +500,7 @@ const TojesusUI = (() => {
       <pre class="tj-guide" id="tj-guide" hidden>tojesus/
 ${DatasetImport.AREAS.map(a => `├─ ${(a.key + "/").padEnd(13)} ${a.label} — ${a.note}`).join("\n")}</pre>`;
     $("tj-rereg").addEventListener("click", () => doReregister());
-    $("tj-zip").addEventListener("click", pickAndImport);
+    if ($("tj-zip")) $("tj-zip").addEventListener("click", pickAndImport);   // 맥 판에는 없다
     $("tj-cancel").addEventListener("click", () => { Tojesus.cancel(); say("그만두는 중…"); });
     $("tj-relink").addEventListener("click", async () => {
       if (busy) return;

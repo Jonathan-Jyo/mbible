@@ -113,7 +113,7 @@
   // ── 앱 부품 ──
   var C = window.Capacitor;
   var native = !!(C && C.isNativePlatform && C.isNativePlatform());
-  row("앱", "안드로이드 앱 안에서", native ? "예" : "아니오(브라우저)", native ? "ok" : "mid");
+  row("앱", window.DESKTOP_EDITION ? "맥 앱 안에서" : "안드로이드 앱 안에서", native ? "예" : "아니오(브라우저)", native ? "ok" : "mid");
   if (C && C.Plugins) {
     var names = [];
     for (var p in C.Plugins) if (Object.prototype.hasOwnProperty.call(C.Plugins, p)) names.push(p);
