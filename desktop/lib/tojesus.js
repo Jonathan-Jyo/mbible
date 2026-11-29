@@ -72,6 +72,9 @@ function createTojesus({ store, candidates }) {
   async function forget() { store.set(KEY, null); return { ok: true }; }
 
   // ── 훑기 ──
+  // 기다리는 읽기(readdirSync·statSync)를 쓰지 않는다 — 구글 드라이브가 받아 오는 동안 앱 전체가 멈췄다(최종 검토 I-2)
+  // 이름은 모은 꼴(NFC)로 — 맥 Finder·압축 풀기는 한글을 자모로 풀어(NFD) 둔다. 맥 저장소는 찾을 때 두 꼴을 가리지 않아
+  // 돌려준 NFC 경로로 그대로 열린다(최종 검토 I-1, js/dataset-import.js 56~62 와 같은 까닭)
   async function scan(o = {}) {
     const sub = o.sub || "";
     if (sub && !safeRel(sub)) throw new Error("경로가 올바르지 않습니다");
@@ -82,14 +85,15 @@ function createTojesus({ store, candidates }) {
     while (queue.length && !cut) {
       const [d, rel, depth] = queue.shift();
       let kids;
-      try { kids = fs.readdirSync(d, { withFileTypes: true }); } catch (e) { continue; }   // 못 읽는 칸은 건너뛴다
+      try { kids = await fsp.readdir(d, { withFileTypes: true }); } catch (e) { continue; }   // 못 읽는 칸은 건너뛴다
       for (const k of kids) {
         if (k.name.startsWith(".")) continue;
-        const p = rel ? rel + "/" + k.name : k.name;
+        const name = k.name.normalize("NFC");
+        const p = rel ? rel + "/" + name : name;
         const abs = path.join(d, k.name);
         if (k.isDirectory()) { if (depth + 1 < MAX_DEPTH) queue.push([abs, p, depth + 1]); continue; }
         if (files.length >= MAX_FILES) { cut = true; break; }
-        try { const st = fs.statSync(abs); files.push({ path: p, size: st.size, mtime: st.mtimeMs }); }
+        try { const st = await fsp.stat(abs); files.push({ path: p, size: st.size, mtime: st.mtimeMs }); }
         catch (e) { /* 이름이 이상한 파일 하나 */ }
       }
     }
@@ -113,25 +117,31 @@ function createTojesus({ store, candidates }) {
   // ── 조각 읽기 ──
   async function openRead(o = {}) {
     const abs = inside(o.rel);
-    const st = await fsp.stat(abs);
-    const fd = fs.openSync(abs, "r");
+    const fh = await fsp.open(abs, "r");
+    let size;
+    try { size = (await fh.stat()).size; } catch (e) { await fh.close().catch(() => {}); throw e; }
     const h = nextHandle++;
-    streams.set(h, { fd, pos: 0 });
-    return { handle: h, size: st.size };
+    streams.set(h, { fh, pos: 0 });
+    return { handle: h, size };
   }
   function closeStream(h) {
     const s = streams.get(h); if (!s) return;
     streams.delete(h);
-    try { fs.closeSync(s.fd); } catch (e) { /* 닫기 실패는 할 일이 없다 */ }
+    s.fh.close().catch(() => { /* 닫기 실패는 할 일이 없다 */ });
   }
   async function readNext(o = {}) {
     const s = streams.get(o.handle);
     if (!s) throw new Error("열린 파일이 없습니다");
     const len = Math.max(1, Math.min(Number(o.length) || (1 << 20), MAX_CHUNK));
     const buf = Buffer.alloc(len);
-    let off = 0, n;
+    let off = 0;
     try {
-      while (off < len && (n = fs.readSync(s.fd, buf, off, len - off, s.pos)) > 0) { off += n; s.pos += n; }
+      for (;;) {
+        const { bytesRead } = await s.fh.read(buf, off, len - off, s.pos);
+        if (!bytesRead) break;
+        off += bytesRead; s.pos += bytesRead;
+        if (off >= len) break;
+      }
     } catch (e) { closeStream(o.handle); throw new Error("읽지 못했습니다: " + e.message); }
     const eof = off < len;
     if (eof) closeStream(o.handle);
