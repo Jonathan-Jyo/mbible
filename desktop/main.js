@@ -130,8 +130,21 @@ async function smoke() {
     "[document.title, !!window.Capacitor, window.Capacitor && Capacitor.getPlatform(), typeof window.NativeEngine, !!window.DESKTOP_EDITION," +
     " (document.querySelector('[data-app-ver]')||{}).textContent || '']");
   const eng = await engineWin.webContents.executeJavaScript("[typeof window.NativeEngine, typeof window.__engineCmd]");
-  const ok = main[1] && main[2] === "electron" && main[3] === "undefined" && main[4] && eng[0] === "object" && eng[1] === "function";
-  process.stdout.write(JSON.stringify({ ok, main, engine: eng }) + "\n");
+  // 화면마다 열어 보고 붉은 오류(console error · 잡히지 않은 예외)를 모은다
+  const errors = [];
+  mainWin.webContents.on("console-message", (e) => {
+    const lv = e.level != null ? e.level : e;   // Electron 판마다 모양이 다르다
+    if (lv === "error" || lv === 3) errors.push(`${mainWin.webContents.getURL().split("/").pop()}: ${e.message || ""}`);
+  });
+  for (const page of ["index.html", "reader.html", "key.html", "pray.html", "praise.html", "share.html", "journal.html", "listen.html", "diag.html"]) {
+    await mainWin.loadURL("app://local/" + page).catch(err => errors.push(page + ": 열지 못함 " + err.message));
+    await new Promise(r => setTimeout(r, 1500));
+    // 맥에 없는 단추는 감춰져 있어야 한다(⏰ 찬양 알람)
+    if (page === "praise.html" && !(await mainWin.webContents.executeJavaScript("document.getElementById('alarm-btn').hidden"))) errors.push("praise.html: ⏰ 단추가 보인다");
+  }
+  if (process.env.SMOKE_SELFTEST) await mainWin.webContents.executeJavaScript("console.error('자기 시험'); setTimeout(() => { throw new Error('잡히지 않은 예외'); }, 0)").then(() => new Promise(r => setTimeout(r, 500)));   // 오류를 잡는지 시험
+  const ok = main[1] && main[2] === "electron" && main[3] === "undefined" && main[4] && eng[0] === "object" && eng[1] === "function" && !errors.length;
+  process.stdout.write(JSON.stringify({ ok, main, engine: eng, errors }) + "\n");
   app.exit(ok ? 0 : 1);
 }
 

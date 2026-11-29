@@ -13,6 +13,7 @@ const { safeRel, AUDIO_EXT } = require("./rules.js");
 
 const MAX_DEPTH = 6, MAX_FILES = 40000;
 const NOT_HERE = "맥에서는 안 됩니다";
+const NO_PICK = "맥에서는 안 됩니다 — 찬미가 음원은 tojesus/sdahymnal 에 두고 첫화면 ⚙ 설정 › 파일관리 › 🔄 재등록을 하세요";
 const keyOf = (o) => "hymntree." + ((o && o.slot) || "hymn");
 const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch (e) { return false; } };
 
@@ -67,7 +68,7 @@ function createHymnTree({ store, tojesusDir }) {
   }
 
   const notHere = () => Promise.reject(new Error(NOT_HERE));
-  return { adopt, saved, forget, list, uri, pick: notHere, read: notHere, openRead: notHere, readNext: notHere, closeRead: notHere };
+  return { adopt, saved, forget, list, uri, pick: () => Promise.reject(new Error(NO_PICK)), read: notHere, openRead: notHere, readNext: notHere, closeRead: notHere };
 }
 
 module.exports = { createHymnTree };
