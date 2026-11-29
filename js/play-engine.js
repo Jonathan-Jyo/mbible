@@ -36,8 +36,10 @@ const PlayEngine = (() => {
   // ── 소리 기록 (v4.33.6) — 재생 중 오류 · 일찍 끝남을 localStorage "play-log" 에 남긴다(최근 PLAY_LOG_KEEP 개) ──
   // S45 Pro 에서 말씀듣기가 2~3분 만에 다음 장으로 넘어가는 까닭을 가리려고. 진단 화면(diag.html)이 읽는다
   const PLAY_LOG_KEY = "play-log", PLAY_LOG_KEEP = 12;
+  // 재생 중 받기를 기다리며 이만큼 넘게 멈칫하면 「멈칫」으로 적는다(v5.35.1 — 출애굽기 1장이 끊기는데 오류 기록은 없었다)
+  const STALL_LOG_MS = 1500;
   const PlayLog = {
-    add(kind, audio, id) {
+    add(kind, audio, id, extra) {
       try {
         const e = audio.error;
         const src = audio.getAttribute("src") || "";
@@ -49,6 +51,7 @@ const PlayEngine = (() => {
           file: decodeURIComponent(src.split("?")[0].split("/").pop() || "").slice(0, 80),
           title: (id && titleOf(id)) || "", page: location.pathname.split("/").pop()
         };
+        if (extra) Object.assign(rec, extra);
         const old = JSON.parse(localStorage.getItem(PLAY_LOG_KEY) || "[]");
         localStorage.setItem(PLAY_LOG_KEY, JSON.stringify([rec].concat(old).slice(0, PLAY_LOG_KEEP)));
       } catch (err) { console.warn("[PlayEngine] 소리 기록을 남기지 못했습니다", err); }
@@ -251,6 +254,15 @@ const PlayEngine = (() => {
       PlayLog.add("error", audio, id);   // 무슨 오류였는지 진단 화면에 남긴다 (v4.33.6)
       advanceOnFailure();
     });
+    // 멈칫(버퍼링) — 재생 중에 「기다림(waiting)」이 와서 STALL_LOG_MS 넘게 이어지면 적는다. 일부러 멈춘 것·곡 처음 열기는 빼고
+    let waitAt = 0;
+    audio.addEventListener("waiting", () => { if (!audio.paused && audio.currentTime > 0) waitAt = Date.now(); });
+    audio.addEventListener("playing", () => {
+      if (!waitAt) return;
+      const ms = Date.now() - waitAt; waitAt = 0;
+      if (ms >= STALL_LOG_MS) PlayLog.add("stall", audio, ids[idx], { ms });
+    });
+    audio.addEventListener("pause", () => { waitAt = 0; });
     // 마지막으로 들은 자리(오류가 나면 currentTime 이 0 이 되는 기기가 있어 따로 둔다)
     const lastPos = { id: null, sec: 0 };
     audio.addEventListener("timeupdate", () => { if (audio.currentTime > 0) { lastPos.id = ids[idx]; lastPos.sec = audio.currentTime; } });

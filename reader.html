@@ -1278,7 +1278,7 @@
 <script src="js/praise-store.js?v=11"></script>
 <script src="js/play-relay.js?v=1"></script>
 <script src="js/tj-audio.js?v=6"></script>
-<script src="js/play-engine.js?v=7"></script>
+<script src="js/play-engine.js?v=8"></script>
 <script src="js/reader-listen.js?v=7"></script>
 <script src="js/relay-bar.js?v=5"></script>
 <script src="lib/jszip.min.js"></script>
@@ -1977,13 +1977,22 @@ async function fillSearchVersions() {
     sel.innerHTML = html; sel.value = state.version;
   }
 }
+// 출처(성경·주석·화잇)마다 이번에 마지막으로 본 결과 — 출처를 바꾸면 그 출처 것만 보인다(v5.35.1)
+const _searchShown = {};
+function _keepSearchShown() { _searchShown[_searchSource] = $("#search-results").innerHTML; }
 async function setSearchSource(s) {
   _searchSource = s;
   document.querySelectorAll("#search-source button").forEach(b => b.classList.toggle("on", b.dataset.s === s));
   await fillSearchVersions();
+  // 다른 출처의 결과를 그대로 두지 않는다 — 이 출처에서 본 결과가 있으면 그것, 없으면 이 출처의 최근 검색
+  if (_searchShown[s]) $("#search-results").innerHTML = _searchShown[s];
+  else showHistory();
 }
-function openSearch() {
+// 성경 화면의 🔍 는 늘 「성경」 검색으로 연다. 화잇 저서 화면의 🔍 는 egwOpenSearch 가 "egw" 로 연다(v5.35.1)
+function openSearch(src) {
   if (window.MINI_EDITION) return;   // 소형폰 판 — 검색은 여러 권을 한꺼번에 읽는다(v4.34.0)
+  _searchSource = src || "bible";
+  for (const k in _searchShown) delete _searchShown[k];   // 새로 열면 지난번 결과는 비운다
   document.querySelectorAll("#search-source button").forEach(b => b.classList.toggle("on", b.dataset.s === _searchSource));
   document.querySelectorAll("#search-scope button").forEach(b => b.classList.toggle("on", b.dataset.t === _searchScope));
   fillSearchVersions();
@@ -2010,13 +2019,15 @@ function delHist(i) { const h = loadHist(); h.splice(i, 1); saveHist(h); showHis
 function scopeKo(s) { return s === "ot" ? "구약" : s === "nt" ? "신약" : "전체"; }
 function showHistory() {
   const box = $("#search-results");
-  const h = loadHist();
+  delete _searchShown[_searchSource];
+  // 지금 출처(성경·주석·화잇)의 검색만 보인다(v5.35.1). 번호 i 는 전체 목록의 자리 — 보기·삭제가 그 자리를 쓴다
+  const h = loadHist().map((x, i) => Object.assign({ i }, x)).filter(x => (x.source || "bible") === _searchSource);
   if (!h.length) { box.innerHTML = `<div class="reader-msg" style="font-size:13px">찾을 말을 입력하고 [검색]을 누르세요.<br><small>검색하면 최근 10개가 여기에 남습니다.</small></div>`; return; }
-  box.innerHTML = `<div class="search-sum">🕘 최근 검색</div>` + h.map((x, i) =>
+  box.innerHTML = `<div class="search-sum">🕘 최근 검색</div>` + h.map((x) =>
     `<div class="hist-item">
        <div class="hist-info"><span class="hist-term">${escapeHtml(x.term)}</span><span class="hist-meta">${x.source === "egw" ? "화잇 " + escapeHtml(egwSearchLabel(x.version)) : (x.source === "cmt" ? "주석 " : "") + escapeHtml(verNameShort(x.version))} · ${scopeKo(x.scope)}${x.prox ? " · 5어절" : ""}</span></div>
-       <button class="hist-btn view" onclick="reSearch(${i})">보기</button>
-       <button class="hist-btn del" onclick="delHist(${i})">삭제</button>
+       <button class="hist-btn view" onclick="reSearch(${x.i})">보기</button>
+       <button class="hist-btn del" onclick="delHist(${x.i})">삭제</button>
      </div>`).join("");
 }
 async function reSearch(i) {
@@ -2078,6 +2089,7 @@ async function runSearch() {
   _searching = false; $("#search-go").textContent = "검색";
   addHist(term, version, _searchScope, source, prox);
   renderSearchResults(res.slice(0, SEARCH_MAX), terms, occ, single, res.length >= SEARCH_MAX, source, prox);
+  _keepSearchShown();
 }
 
 function renderSearchResults(res, terms, occ, single, capped, source, prox) {
@@ -2116,8 +2128,7 @@ function egwSearchLabel(v) {
 async function egwOpenSearch() {
   const g = state._egw;
   _egwSearchPick = g ? ((g.mode === "en" ? g.ids.en : (g.ids.ko || g.ids.en)) || "all:ko") : "all:ko";
-  _searchSource = "egw";
-  openSearch();
+  openSearch("egw");
 }
 const EGW_SEARCH_MAX = 300;
 async function runEgwSearch(term) {
@@ -2171,6 +2182,7 @@ async function runEgwSearch(term) {
   _searching = false; $("#search-go").textContent = "검색";
   addHist(term, pick, "all", "egw", prox);
   renderEgwResults(res, terms, occ, single, res.length >= EGW_SEARCH_MAX, pick, prox);
+  _keepSearchShown();
 }
 // 대소문자를 가리지 않고 칠한다(영문)
 function _egwMark(text, terms) {
