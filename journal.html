@@ -266,6 +266,18 @@
       const head = hl.slice(0, 6).join(" · ") + (hl.length > 6 ? ` 외 ${hl.length - 6}곳` : "");
       out.push({ ico: "✍️", head: "밑줄 그은 말씀", subs: [{ t: head, w: "" }] });
     }
+    // ✍️ 주석·화잇 저서에 그은 밑줄(v5.36.0) — 성경읽기가 칠한 때와 이름(ref)을 bible-reader-hl-times 에 남긴다
+    const hlTimes = _get("bible-reader-hl-times", {});
+    const cmtHl = [], egwHl = [];
+    for (const k of Object.keys(hlTimes)) {
+      const x = hlTimes[k]; if (!x || !msInWeek(x.at)) continue;
+      (k.startsWith("egw|") ? egwHl : cmtHl).push({ ref: x.ref || "", at: x.at });
+    }
+    const line = (arr) => arr.sort((a, b) => a.at - b.at).map(x => x.ref).filter(Boolean);
+    const subs = [];
+    if (cmtHl.length) { const r = line(cmtHl); subs.push({ t: "주석 — " + r.slice(0, 6).join(" · ") + (r.length > 6 ? ` 외 ${r.length - 6}곳` : ""), w: "" }); }
+    if (egwHl.length) { const r = line(egwHl); subs.push({ t: "화잇 저서 — " + r.slice(0, 6).join(" · ") + (r.length > 6 ? ` 외 ${r.length - 6}곳` : ""), w: "" }); }
+    if (subs.length) out.push({ ico: "✍️", head: "밑줄 그은 주석·화잇 저서", subs });
 
     // 📖 묵상노트 — 주제·제목이 있으면 그것으로 한 줄
     if (notes.length) {

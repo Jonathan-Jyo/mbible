@@ -556,6 +556,12 @@
   .conc-txt b { color: var(--gold); font-weight: 800; }
   .conc-more { margin: 12px 16px 20px; padding: 11px; width: calc(100% - 32px); border: 1px solid var(--gold); border-radius: 9px; background: rgba(201,168,76,0.12); color: var(--gold); font-family: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
   /* 내 형광펜 모아보기 */
+  .hlcol-views { padding: 10px 16px 0; }
+  .hlcol-tag { display: inline-block; font-size: 10.5px; font-weight: 800; border-radius: 6px; padding: 1px 6px; margin-right: 6px; vertical-align: 1px; }
+  .hlcol-tag.t-bible { background: rgba(201,168,76,0.18); color: var(--gold); }
+  .hlcol-tag.t-cmt { background: rgba(90,140,200,0.16); color: var(--blue); }
+  .hlcol-tag.t-egw { background: var(--hl-green); color: var(--text); }
+  .hlcol-gap { color: var(--dim); }
   .hlcol-book { padding: 10px 16px 6px; font-size: 13px; font-weight: 800; color: var(--gold); background: var(--bg2); position: sticky; top: 0; }
   .hlcol-item { display: flex; align-items: center; gap: 8px; padding: 9px 16px; border-bottom: 1px solid rgba(127,127,127,0.10); cursor: pointer; }
   .hlcol-item:active { background: rgba(127,127,127,0.12); }
@@ -4883,6 +4889,7 @@ function _applyEgwHl(eid, pg, para, wi, color, toggle) {
   if (!Object.keys(sp).length) delete bk[pg];
   if (!Object.keys(bk).length) delete _egwHl[eid];
   saveEgwHl();
+  _hlTimeMark(`egw|${eid}|${pg}|${para}`, _egwHlRef(eid, pg), !!(_egwHl[eid] && _egwHl[eid][pg] && _egwHl[eid][pg][para]), hlw[wi] === color);
   _egwPaint(eid, pg, para, wi);
 }
 function _egwRef(el) {
@@ -4955,6 +4962,7 @@ function clearEgwHlOnPage() {
   const label = EgwLink.codeLabel(g.code);
   if (!confirm(`«${label}» ${pg}쪽에 칠한 형광펜을 모두 지울까요?`)) return;
   ids.forEach(id => { if (id && _egwHl[id]) { delete _egwHl[id][pg]; if (!Object.keys(_egwHl[id]).length) delete _egwHl[id]; } });
+  ids.forEach(id => { if (id) _hlTimeDropPrefix(`egw|${id}|${pg}|`); });
   saveEgwHl();
   renderEgwPage();
 }
@@ -5066,6 +5074,8 @@ function _applyCmtHl(src, b, c, v, wi, color, toggle) {
   if (!Object.keys(hlw).length) delete m[k];
   if (!Object.keys(m).length) delete _cmtHl[src];
   saveCmtHl();
+  // 칠한 때 — 형광펜 모아 보기(최신순)·주간 회고가 쓴다(v5.36.0)
+  _hlTimeMark(`cmt|${src}|${k}`, _cmtHlRef(src, b, c, v), !!(_cmtHl[src] && _cmtHl[src][k]), hlw[wi] === color);
   _cmtPaint(src, b, c, v, wi);
 }
 function _cmtRef(el) {
@@ -5204,7 +5214,7 @@ function _renderStaticHlWords(hlw, text) {
 // 형광펜 친 곳 + 그 본문을 한 번만 모아 두는 캐시. 검색어를 바꿀 때마다
 // 성경 DB를 다시 뒤지지 않도록 본문까지 붙여 들고 있는다.
 let _hlColCache = null;
-function invalidateHlCollection() { _hlColCache = null; }
+function invalidateHlCollection() { _hlColCache = null; _hlCmtCache = null; _hlEgwCache = null; }
 async function _loadHlEntries() {
   if (_hlColCache) return _hlColCache;
   const entries = _collectHlEntries();
@@ -5230,13 +5240,28 @@ async function renderHlTab() {
   const body = $("#td-body");
   body.innerHTML = `<div class="rec-msg">형광펜 모으는 중…</div>`;
   await _loadHlEntries();
+  await _loadCmtHlEntries();
+  await _loadEgwHlEntries();
+  const n = { all: 0, bible: (_hlColCache || []).length, cmt: (_hlCmtCache || []).length, egw: (_hlEgwCache || []).length };
+  n.all = n.bible + n.cmt + n.egw;
+  const btn = (v, label) => `<button data-v="${v}" class="${_hlView === v ? "on" : ""}" onclick="setHlView('${v}')">${label}${n[v] ? ` ${n[v]}` : ""}</button>`;
   body.innerHTML =
-    `<div class="hlcol-searchbar"><input id="hl-q" class="hym-search" placeholder="본문·책 이름 검색 (띄어쓰기=AND)" oninput="renderHlList()" autocomplete="off"></div>
+    `<div class="hlcol-views"><div class="seg" id="hl-views">${btn("all", "전체")}${btn("bible", "성경")}${btn("cmt", "주석")}${btn("egw", "화잇")}</div></div>
+     <div class="hlcol-searchbar"><input id="hl-q" class="hym-search" placeholder="본문·책 이름 검색 (띄어쓰기=AND)" oninput="renderHlList()" autocomplete="off"></div>
      <div id="hl-list"></div>`;
+  renderHlList();
+}
+// [전체 | 성경 | 주석 | 화잇] — 한 목록(최근 칠한 것부터) 또는 나눠서(v5.36.0). 고른 것은 기억한다
+let _hlView = (() => { try { const v = localStorage.getItem("bible-reader-hl-view"); return ["all", "bible", "cmt", "egw"].includes(v) ? v : "all"; } catch (e) { return "all"; } })();
+function setHlView(v) {
+  _hlView = v;
+  try { localStorage.setItem("bible-reader-hl-view", v); } catch (e) { /* 기억 못 해도 그만 */ }
+  document.querySelectorAll("#hl-views button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
   renderHlList();
 }
 function renderHlList() {
   const listBox = $("#hl-list"); if (!listBox) return;
+  if (_hlView !== "bible") return renderHlListMixed(listBox);
   const all = _hlColCache || [];
   const q = ($("#hl-q") && $("#hl-q").value || "").trim().toLowerCase();
   const terms = q ? q.split(/\s+/) : [];
@@ -5291,6 +5316,193 @@ function gotoHl(bookNum, c, v, ver) {
   state.version = ver;
   saveSettings();
   applyGoto(bookNum - 1, c, v, { atTop: true });
+}
+
+// ══════════════════════════════════════════════════════════════════
+// 주석·화잇 저서 형광펜도 모아 본다 (v5.36.0, 대표 요청)
+// ──────────────────────────────────────────────────────────────────
+// 성경 형광펜은 _marks(권·장·절·역본), 주석은 _cmtHl(주석·권:장:절), 화잇은 _egwHl(파일·쪽·문단)에
+// 따로 산다. 여기서는 셋을 읽어 [전체(최근 칠한 것부터) | 성경 | 주석 | 화잇]으로 보인다.
+// 칠한 때: 성경은 _marks[..].hlAt, 주석·화잇은 이 판부터 LS_HLTIME 에 남긴다(그 앞에 칠한 것은 때를 모른다 → 목록 끝).
+// 주석·화잇의 글은 자료를 열어야 알 수 있다 — 원래 열려 있지 않던 자료는 읽고 곧 닫는다(메모리).
+const LS_HLTIME = "bible-reader-hl-times";   // { "cmt|주석|권:장:절" | "egw|파일|쪽|문단": { at, ref } } — 백업에 함께(bible-reader-)
+let _hlTimes = {};
+try { _hlTimes = JSON.parse(localStorage.getItem(LS_HLTIME) || "{}") || {}; } catch (e) { _hlTimes = {}; }
+function _saveHlTimes() { try { localStorage.setItem(LS_HLTIME, JSON.stringify(_hlTimes)); } catch (e) { /* 때를 못 남겨도 칠한 것은 그대로 */ } }
+// has: 그 자리에 칠한 것이 남았나 · painted: 방금 새로 칠했나(지운 것이면 때를 바꾸지 않는다)
+function _hlTimeMark(key, ref, has, painted) {
+  if (!has) delete _hlTimes[key];
+  else if (painted || !_hlTimes[key]) _hlTimes[key] = { at: Date.now(), ref };
+  else return;
+  _saveHlTimes();
+  _hlCmtCache = null; _hlEgwCache = null;
+}
+function _hlTimeDropPrefix(prefix) {
+  let n = 0;
+  for (const k of Object.keys(_hlTimes)) if (k.startsWith(prefix)) { delete _hlTimes[k]; n++; }
+  if (n) _saveHlTimes();
+  _hlEgwCache = null;
+}
+function _cmtHlRef(src, b, c, v) { return `${_nfc(BdbStore.nameOf(src))} ${IDX_ABBR[b - 1] || ""} ${c}:${v}`; }
+function _egwHlRef(eid, pg) {
+  const n = String(eid).replace(/^egw:/, "");
+  return `${egwBookLabel(n)}${n.startsWith("ko_") ? "" : " (영문)"} ${pg}쪽`;
+}
+let _hlCmtCache = null, _hlEgwCache = null;
+const _colorsOf = (hlw) => [...new Set(Object.values(hlw || {}))].filter(Boolean);
+// 칠한 낱말만 이어 붙인다 — 이어진 낱말은 한 덩어리, 떨어진 덩어리 사이는 「…」
+function _hlRuns(words, hlw) {
+  const runs = []; let cur = null;
+  words.forEach(w => {
+    const c = hlw[w.wi];
+    if (!c) { cur = null; return; }
+    if (!cur || cur.last !== w.wi - 1) { cur = { last: w.wi, html: [], plain: [] }; runs.push(cur); }
+    cur.html.push(`<span style="background:${_hlBg(c)}">${escapeHtml(w.t)}</span>`); cur.plain.push(w.t); cur.last = w.wi;
+  });
+  return { snip: runs.map(r => r.html.join(" ")).join(` <span class="hlcol-gap">…</span> `), plain: runs.map(r => r.plain.join(" ")).join(" … ") };
+}
+// 주석 한 절을 화면과 똑같이 낱말로 나눈다(주석 창과 같은 길 — 낱말 번호가 같아야 칠한 자리가 맞다)
+function _cmtWordsOf(btext, isIdx, src, b, c, v) {
+  const div = document.createElement("div");
+  const h = sanitizeCommentary(btext);
+  div.innerHTML = isIdx ? linkEgwCitations(h) : h;
+  decorateCmt(div, src, b, c, v);
+  return [...div.querySelectorAll(".cw")].map(w => ({ wi: +w.dataset.wi, t: w.textContent }));
+}
+async function _loadCmtHlEntries() {
+  if (_hlCmtCache) return _hlCmtCache;
+  const out = [];
+  let cmts = []; try { cmts = await listCommentaries(); } catch (e) { /* 목록이 없으면 이름은 열쇠에서 */ }
+  for (const src of Object.keys(_cmtHl)) {
+    const keys = Object.keys(_cmtHl[src] || {}); if (!keys.length) continue;
+    const meta = cmts.find(x => x.id === src);
+    const name = _nfc(meta ? meta.name : BdbStore.nameOf(src));
+    const isIdx = isEgwIndexName(name);
+    const wasOpen = !!_sqlDbs[src];
+    let db = null; try { db = await openBdb(src); } catch (e) { /* 자료가 지워졌다 — 글 없이 자리만 */ }
+    const t = db ? bdbTable(db) : null;
+    for (const k of keys) {
+      const [b, c, v] = k.split(":").map(Number);
+      const hlw = _cmtHl[src][k];
+      let r = { snip: "", plain: "" };
+      if (db) {
+        try {
+          const q = db.exec(`SELECT btext FROM "${t}" WHERE book=${b | 0} AND chapter=${c | 0} AND verse=${v | 0} LIMIT 1`);
+          if (q.length) r = _hlRuns(_cmtWordsOf(q[0].values[0][0], isIdx, src, b, c, v), hlw);
+        } catch (e) { /* 그 절을 못 읽으면 글 없이 */ }
+      }
+      const tm = _hlTimes[`cmt|${src}|${k}`];
+      out.push({ kind: "cmt", src, name, b, c, v, hlw, colors: _colorsOf(hlw), snip: r.snip, plain: r.plain,
+        at: tm ? tm.at : 0, ref: `${IDX_ABBR[b - 1] || ""} ${c}:${v}` });
+    }
+    const keep = wasOpen || state.commentary === src || (state.inlineIds || []).includes(src);
+    if (!keep && _sqlDbs[src]) { try { _sqlDbs[src].close(); } catch (e) { /* 이미 닫힘 */ } delete _sqlDbs[src]; }
+  }
+  out.sort((a, b) => a.name.localeCompare(b.name) || a.b - b.b || a.c - b.c || a.v - b.v);
+  out.forEach((e, i) => { e._i = i; });
+  return (_hlCmtCache = out);
+}
+async function _loadEgwHlEntries() {
+  if (_hlEgwCache) return _hlEgwCache;
+  const out = [];
+  for (const eid of Object.keys(_egwHl)) {
+    const name = String(eid).replace(/^egw:/, ""), ko = name.startsWith("ko_");
+    const label = egwBookLabel(name) + (ko ? "" : " (영문)");
+    const wasOpen = !!_sqlDbs[eid];
+    for (const pg of Object.keys(_egwHl[eid] || {})) {
+      let paras = [];
+      try { const f = await egwFetch(eid, +pg); if (f && f.got === +pg) paras = egwParas(f.ptext, f.chapter); } catch (e) { /* 책이 지워졌다 */ }
+      for (const para of Object.keys(_egwHl[eid][pg] || {})) {
+        const hlw = _egwHl[eid][pg][para];
+        const words = []; let wi = 0;
+        String(paras[+para] || "").split(/(\s+)/).forEach(part => { if (part && !/^\s+$/.test(part)) words.push({ wi: wi++, t: part }); });
+        const r = _hlRuns(words, hlw);
+        const tm = _hlTimes[`egw|${eid}|${pg}|${para}`];
+        out.push({ kind: "egw", eid, code: name.replace(/^ko_/, ""), lang: ko ? "ko" : "en", label, pg: +pg, para: +para, hlw,
+          colors: _colorsOf(hlw), snip: r.snip, plain: r.plain, at: tm ? tm.at : 0, ref: `${pg}쪽` });
+      }
+    }
+    const g = state._egw;
+    const keep = wasOpen || (g && (g.ids.ko === eid || g.ids.en === eid));
+    if (!keep && _sqlDbs[eid]) { try { _sqlDbs[eid].close(); } catch (e) { /* 이미 닫힘 */ } delete _sqlDbs[eid]; }
+  }
+  out.sort((a, b) => a.label.localeCompare(b.label) || a.pg - b.pg || a.para - b.para);
+  out.forEach((e, i) => { e._i = i; });
+  return (_hlEgwCache = out);
+}
+// 주석·화잇·전체 목록
+function renderHlListMixed(listBox) {
+  const q = ($("#hl-q") && $("#hl-q").value || "").trim().toLowerCase();
+  const terms = q ? q.split(/\s+/) : [];
+  const has = (hay) => !terms.length || terms.every(t => hay.toLowerCase().includes(t));
+  const bible = (_hlColCache || []).map((e, i) => Object.assign({ kind: "bible", _i: i,
+    at: ((_marks[_mkKey(e.b, e.c, e.v)] || {}).hlAt) || 0 }, e))
+    .filter(e => has(`${e.text} ${BOOKS[e.b - 1] ? BOOKS[e.b - 1][1] : ""} ${IDX_ABBR[e.b - 1] || ""}`));
+  const cmt = (_hlCmtCache || []).filter(e => has(`${e.plain} ${e.name} ${e.ref} ${BOOKS[e.b - 1] ? BOOKS[e.b - 1][1] : ""}`));
+  const egw = (_hlEgwCache || []).filter(e => has(`${e.plain} ${e.label} ${e.ref}`));
+  const dots = (cs) => `<span class="hlcol-dots">${cs.map(c => `<span class="hlcol-dot" style="background:${_hlBg(c)}"></span>`).join("")}</span>`;
+  const row = (e, withTag) => {
+    if (e.kind === "bible") {
+      const hlw = ((_marks[_mkKey(e.b, e.c, e.v)] || {}).hlw || {})[e.ver] || {};
+      return `<div class="hlcol-item" onclick="gotoHl(${e.b},${e.c},${e.v},'${String(e.ver).replace(/'/g, "\\'")}')">${dots(e.colors)}
+        <span class="hlcol-main">${withTag ? `<span class="hlcol-tag t-bible">성경</span>` : ""}<span class="hlcol-ref">${escapeHtml(IDX_ABBR[e.b - 1] || "")} ${e.c}:${e.v}</span><span class="hlcol-ver">${escapeHtml(verNameShort(e.ver))}</span>
+        <div class="hlcol-txt">${e.text ? _renderStaticHlWords(hlw, e.text) : `<span style="opacity:.6">(본문 없음)</span>`}</div></span></div>`;
+    }
+    const isCmt = e.kind === "cmt";
+    const go = isCmt ? `gotoCmtHl(${e._i})` : `gotoEgwHl(${e._i})`;
+    const where = isCmt ? `${escapeHtml(e.name)}` : `${escapeHtml(e.label)}`;
+    return `<div class="hlcol-item" onclick="${go}">${dots(e.colors)}
+      <span class="hlcol-main">${withTag ? `<span class="hlcol-tag t-${e.kind}">${isCmt ? "주석" : "화잇"}</span>` : ""}<span class="hlcol-ref">${withTag || isCmt ? where + " " : ""}${escapeHtml(e.ref)}</span>
+      <div class="hlcol-txt">${e.snip || `<span style="opacity:.6">(자료를 열 수 없어 글을 보이지 못합니다)</span>`}</div></span></div>`;
+  };
+  // 묶어 보이기 — 주석은 주석 이름, 화잇은 책 이름으로
+  const grouped = (list, keyOf) => {
+    const by = new Map();
+    list.forEach(e => { const k = keyOf(e); if (!by.has(k)) by.set(k, []); by.get(k).push(e); });
+    const openAll = terms.length > 0 || by.size === 1;
+    return [...by.keys()].map(k => `<div class="td-book${openAll ? " open" : ""}">
+      <div class="td-book-head" onclick="this.parentNode.classList.toggle('open')">
+        <span class="td-book-name">${escapeHtml(k)}</span><span class="td-book-cnt">${by.get(k).length}곳</span><span class="td-caret">▶</span></div>
+      <div class="hlcol-rows">${by.get(k).map(e => row(e, false)).join("")}</div></div>`).join("");
+  };
+  let list, html;
+  if (_hlView === "cmt") { list = cmt; html = grouped(cmt, e => e.name); }
+  else if (_hlView === "egw") { list = egw; html = grouped(egw, e => e.label); }
+  else {
+    // 전체 — 최근 칠한 것부터. 때를 모르는 것(이 판 앞에 칠한 주석·화잇)은 끝에
+    list = [...bible, ...cmt, ...egw].sort((a, b) => (b.at || 0) - (a.at || 0));
+    html = list.map(e => row(e, true)).join("");
+    if (list.some(e => !e.at)) html += `<div class="rec-msg" style="font-size:12px">칠한 때를 모르는 것(앞 판에서 칠한 주석·화잇)은 끝에 놓았습니다.</div>`;
+  }
+  $("#td-count").textContent = list.length ? `${list.length}곳` : "";
+  const kindName = { all: "형광펜", cmt: "주석에 칠한 형광펜", egw: "화잇 저서에 칠한 형광펜" }[_hlView];
+  if (!list.length) {
+    listBox.innerHTML = terms.length ? `<div class="rec-msg">「${escapeHtml(q)}」에 해당하는 ${kindName}이 없습니다.</div>`
+      : `<div class="rec-msg">아직 ${kindName}이 없습니다.<br>🖍 형광펜으로 칠하면 여기 모입니다.</div>`;
+    return;
+  }
+  listBox.innerHTML = html;
+}
+// 주석 형광펜 → 그 절로 가서 그 주석 창을 연다
+async function gotoCmtHl(i) {
+  const e = (_hlCmtCache || [])[i]; if (!e) return;
+  closeTongdok();
+  state.orgMode = false; state.parallel = false;
+  await applyGoto(e.b - 1, e.c, e.v, { atTop: true });
+  exitHlMode();
+  $("#cmt-overlay").classList.add("show");
+  await viewCmtWindow(e.src);
+}
+// 화잇 형광펜 → 그 책 그 쪽을 펴고 그 문단을 잠깐 밝힌다
+async function gotoEgwHl(i) {
+  const e = (_hlEgwCache || [])[i]; if (!e) return;
+  closeTongdok();
+  const ids = await egwIds(e.code);
+  state._egw = { code: e.code, ids, mode: egwFitMode(ids, e.lang), page: e.pg, endPage: e.pg };
+  $("#egw-overlay").classList.add("show");
+  await renderEgwPage();
+  const el = document.querySelector(_egwSel(e.eid, e.pg, e.para));
+  if (el) { el.scrollIntoView({ block: "center" }); el.classList.add("egw-hit"); setTimeout(() => el.classList.remove("egw-hit"), 2600); }
 }
 // ══════════════════════════════════════════════════════════════════
 // 묵상노트
