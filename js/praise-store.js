@@ -118,8 +118,29 @@ const PraiseStore = (() => {
   /** { at: "tj"|"link"|"app", path?, loc? } — src 가 없거나 이상하면 app(예전 곡) */
   function srcOf(it) { return it && validSrc(it.src) ? it.src : { at: "app" }; }
 
-  const _load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k) || "null"); return v == null ? d : v; } catch (e) { return d; } };
-  const _save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+  // 읽은 것을 한 차례 일(task) 동안만 기억한다(v5.36.5).
+  //   곡 목록에는 가사까지 들어 있어 곡이 많으면 몇 MB 다. 예전에는 꺼낼 때마다 통째로 다시 풀었는데,
+  //   「오늘」 화면 하나를 그리면서 곡마다 꺼내(_byId · 채널 카드 · 들은 기록) 800곡이면 2천 번 넘게 풀었다 —
+  //   폰에서는 매일찬양이 멈춘 것처럼 보였다. 이제 한 차례 일 안에서는 한 번만 푼다.
+  //   · 다음 차례 일이 오면 잊는다(setTimeout 0) — 다른 화면·숨은 재생 화면이 고친 것을 놓치지 않게
+  //   · 이 화면이 저장하면(_save) 곧 잊는다 · 다른 화면이 고치면(storage) 곧 잊는다
+  //   · 꺼내 주는 것은 겉 한 겹 사본 — 받은 쪽이 배열에 넣고 빼도(push·sort) 기억한 것은 그대로다
+  const _memo = new Map();
+  let _memoTimer = 0;
+  const _forget = () => { _memo.clear(); if (_memoTimer) { clearTimeout(_memoTimer); _memoTimer = 0; } };
+  window.addEventListener("storage", _forget);
+  const _copy = (v) => Array.isArray(v) ? v.slice() : (v && typeof v === "object" ? Object.assign({}, v) : v);
+  const _load = (k, d) => {
+    if (!_memo.has(k)) {
+      let v = null;
+      try { v = JSON.parse(localStorage.getItem(k) || "null"); } catch (e) { v = null; }
+      _memo.set(k, v);
+      if (!_memoTimer) _memoTimer = setTimeout(_forget, 0);
+    }
+    const v = _memo.get(k);
+    return v == null ? d : _copy(v);
+  };
+  const _save = (k, v) => { _memo.delete(k); localStorage.setItem(k, JSON.stringify(v)); };
   const _id = () => `ps-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   // 로컬 기준 날짜 — toISOString(UTC)은 한국 새벽(0~9시)에 하루 전 날짜가 되므로 금지
   const _localDay = (d) => { const p = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
