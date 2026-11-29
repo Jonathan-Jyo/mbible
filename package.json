@@ -17,6 +17,7 @@
   "scripts": {
     "postinstall": "patch-package",
     "test:mini": "node --test scripts/mini-transpile.test.mjs scripts/mini-cssfix.test.mjs scripts/mini-polyfill.test.mjs",
-    "test:listen": "node --test scripts/tj-audio.test.mjs"
+    "test:listen": "node --test scripts/tj-audio.test.mjs",
+    "test:hl": "node --test scripts/hl-keys.test.mjs"
   }
 }

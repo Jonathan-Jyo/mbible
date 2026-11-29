@@ -1294,6 +1294,7 @@
 <script src="js/backup-core.js?v=5"></script>
 <script src="js/backup-ui.js?v=1"></script>
 <script src="js/egw-link.js?v=1"></script>
+<script src="js/hl-keys.js?v=1"></script>
 <script>
 // ═══════════════════════════════════════════
 // 상수
@@ -4998,7 +4999,10 @@ const LS_CMTHL = "bible-reader-cmthl";        // 백업은 bible-reader- 로 시
 let _cmtHl = {};
 try { _cmtHl = JSON.parse(localStorage.getItem(LS_CMTHL) || "{}") || {}; } catch (e) { _cmtHl = {}; }
 function saveCmtHl() { try { localStorage.setItem(LS_CMTHL, JSON.stringify(_cmtHl)); } catch (e) {} }
-function _cmtHlAt(src, b, c, v) { const m = _cmtHl[src]; return (m && m[`${b}:${c}:${v}`]) || null; }
+// 주석 이름은 늘 NFC 로 적고 찾는다(v5.37.2) — 맥 웹앱이 자모 풀린(NFD) 이름으로 적은 형광펜이 다른 기기에서 안 보였다(js/hl-keys.js)
+{ const r = HlKeys.nfcKeyed(_cmtHl); if (r.changed) { _cmtHl = r.obj; saveCmtHl(); } }
+const _cmtKey = (src) => _nfc(src);
+function _cmtHlAt(src, b, c, v) { const m = _cmtHl[_cmtKey(src)]; return (m && m[`${b}:${c}:${v}`]) || null; }
 
 // 「고전 3:9」「(골 3:10)」「요 3:16-18」 — 약칭은 긴 것부터(고전 이 전 보다 먼저).
 // 앞이 한글·영문이면 장절이 아니다(「필요 3:5」 같은 것을 거른다).
@@ -5113,17 +5117,18 @@ function _cmtPaint(src, b, c, v, wi) {
   });
 }
 function _applyCmtHl(src, b, c, v, wi, color, toggle) {
-  const m = _cmtHl[src] || (_cmtHl[src] = {});
+  const s = _cmtKey(src);
+  const m = _cmtHl[s] || (_cmtHl[s] = {});
   const k = `${b}:${c}:${v}`;
   const hlw = m[k] || (m[k] = {});
   if (color === "none") delete hlw[wi];
   else if (toggle && hlw[wi] === color) delete hlw[wi];
   else hlw[wi] = color;
   if (!Object.keys(hlw).length) delete m[k];
-  if (!Object.keys(m).length) delete _cmtHl[src];
+  if (!Object.keys(m).length) delete _cmtHl[s];
   saveCmtHl();
   // 칠한 때 — 형광펜 모아 보기(최신순)·주간 회고가 쓴다(v5.36.0)
-  _hlTimeMark(`cmt|${src}|${k}`, _cmtHlRef(src, b, c, v), !!(_cmtHl[src] && _cmtHl[src][k]), hlw[wi] === color);
+  _hlTimeMark(`cmt|${s}|${k}`, _cmtHlRef(src, b, c, v), !!(_cmtHl[s] && _cmtHl[s][k]), hlw[wi] === color);
   _cmtPaint(src, b, c, v, wi);
 }
 function _cmtRef(el) {
@@ -5377,6 +5382,7 @@ const LS_HLTIME = "bible-reader-hl-times";   // { "cmt|주석|권:장:절" | "eg
 let _hlTimes = {};
 try { _hlTimes = JSON.parse(localStorage.getItem(LS_HLTIME) || "{}") || {}; } catch (e) { _hlTimes = {}; }
 function _saveHlTimes() { try { localStorage.setItem(LS_HLTIME, JSON.stringify(_hlTimes)); } catch (e) { /* 때를 못 남겨도 칠한 것은 그대로 */ } }
+{ const r = HlKeys.nfcTimes(_hlTimes); if (r.changed) { _hlTimes = r.obj; _saveHlTimes(); } }   // 주석 이름 NFC(v5.37.2)
 // has: 그 자리에 칠한 것이 남았나 · painted: 방금 새로 칠했나(지운 것이면 때를 바꾸지 않는다)
 function _hlTimeMark(key, ref, has, painted) {
   if (!has) delete _hlTimes[key];
@@ -5423,11 +5429,12 @@ async function _loadCmtHlEntries() {
   let cmts = []; try { cmts = await listCommentaries(); } catch (e) { /* 목록이 없으면 이름은 열쇠에서 */ }
   for (const src of Object.keys(_cmtHl)) {
     const keys = Object.keys(_cmtHl[src] || {}); if (!keys.length) continue;
-    const meta = cmts.find(x => x.id === src);
+    const meta = cmts.find(x => _cmtKey(x.id) === src);   // 열쇠는 NFC, 들어 있는 주석 이름은 NFD 일 수 있다(v5.37.2)
     const name = _nfc(meta ? meta.name : BdbStore.nameOf(src));
+    const rid = meta ? meta.id : src;                     // 자료를 열고 그 주석으로 갈 때는 들어 있는 이름 그대로
     const isIdx = isEgwIndexName(name);
-    const wasOpen = !!_sqlDbs[src];
-    let db = null; try { db = await openBdb(src); } catch (e) { /* 자료가 지워졌다 — 글 없이 자리만 */ }
+    const wasOpen = !!_sqlDbs[rid];
+    let db = null; try { db = await openBdb(rid); } catch (e) { /* 자료가 지워졌다 — 글 없이 자리만 */ }
     const t = db ? bdbTable(db) : null;
     for (const k of keys) {
       const [b, c, v] = k.split(":").map(Number);
@@ -5436,15 +5443,15 @@ async function _loadCmtHlEntries() {
       if (db) {
         try {
           const q = db.exec(`SELECT btext FROM "${t}" WHERE book=${b | 0} AND chapter=${c | 0} AND verse=${v | 0} LIMIT 1`);
-          if (q.length) r = _hlRuns(_cmtWordsOf(q[0].values[0][0], isIdx, src, b, c, v), hlw);
+          if (q.length) r = _hlRuns(_cmtWordsOf(q[0].values[0][0], isIdx, rid, b, c, v), hlw);
         } catch (e) { /* 그 절을 못 읽으면 글 없이 */ }
       }
       const tm = _hlTimes[`cmt|${src}|${k}`];
-      out.push({ kind: "cmt", src, name, b, c, v, hlw, colors: _colorsOf(hlw), snip: r.snip, plain: r.plain,
+      out.push({ kind: "cmt", src: rid, name, b, c, v, hlw, colors: _colorsOf(hlw), snip: r.snip, plain: r.plain,
         at: tm ? tm.at : 0, ref: `${IDX_ABBR[b - 1] || ""} ${c}:${v}` });
     }
-    const keep = wasOpen || state.commentary === src || (state.inlineIds || []).includes(src);
-    if (!keep && _sqlDbs[src]) { try { _sqlDbs[src].close(); } catch (e) { /* 이미 닫힘 */ } delete _sqlDbs[src]; }
+    const keep = wasOpen || state.commentary === rid || (state.inlineIds || []).includes(rid);
+    if (!keep && _sqlDbs[rid]) { try { _sqlDbs[rid].close(); } catch (e) { /* 이미 닫힘 */ } delete _sqlDbs[rid]; }
   }
   out.sort((a, b) => a.name.localeCompare(b.name) || a.b - b.b || a.c - b.c || a.v - b.v);
   out.forEach((e, i) => { e._i = i; });

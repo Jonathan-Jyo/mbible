@@ -208,7 +208,7 @@ app.whenReady().then(() => {
   createMain();
   if (SMOKE) smoke().catch(e => { console.error(e); app.exit(1); });
   if (E2E) mainWin.webContents.once("did-finish-load", () =>
-    require("./test/e2e-" + ({ rereg: "rereg", backup: "backup", restorefile: "restorefile", window: "window" }[process.env.DESKTOP_E2E_CASE] || "listen") + ".js")({ app, mainWin, tj, dir: process.env.DESKTOP_E2E_TJ }));
+    require("./test/e2e-" + ({ rereg: "rereg", backup: "backup", restorefile: "restorefile", window: "window", cmthl: "cmthl" }[process.env.DESKTOP_E2E_CASE] || "listen") + ".js")({ app, mainWin, tj, dir: process.env.DESKTOP_E2E_TJ }));
 });
 
 app.on("window-all-closed", () => app.quit());
