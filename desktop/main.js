@@ -6,7 +6,8 @@
 //   · 웹이 부르는 「네이티브」 손발은 IPC 로 받는다 — tj:* (TojesusFolder) · ht:* (HymnTree) · bg:* · app:exit
 //   설계: docs/superpowers/specs/2026-11-30-desktop-mac-design.md
 // ─────────────────────────────────────────────────────────────────────
-const { app, BrowserWindow, protocol, ipcMain, dialog, Menu, shell } = require("electron");
+const { app, BrowserWindow, protocol, ipcMain, dialog, Menu, shell, screen } = require("electron");
+const { initialBounds, MIN_W, MIN_H } = require("./lib/window-state.js");
 const { linkTarget } = require("./lib/links.js");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -20,6 +21,9 @@ const SMOKE = process.argv.includes("--smoke");
 const E2E = process.argv.includes("--e2e");
 // 시험 때 대표 기억(설정·저장소)을 건드리지 않게 따로 쓰는 자리
 if (process.env.DESKTOP_USER_DATA) app.setPath("userData", process.env.DESKTOP_USER_DATA);
+// 개발 실행(npx electron .)은 설치본과 다른 폴더에 — 같은 이름(package.json name)이라 같은 폴더를 써서,
+// 시험이 대표 기록(형광펜·기도·찬양)과 한 저장소를 나눠 썼다(2026-11-30 찾음)
+else if (!app.isPackaged) app.setPath("userData", path.join(app.getPath("appData"), app.getName() + "-dev"));
 const START = "app://local/index.html";
 const ENGINE = "app://local/player.html";
 const WWW = path.join(__dirname, "www");
@@ -58,7 +62,8 @@ function candidates() {
   return out;
 }
 
-let mainWin = null, engineWin = null, tj = null, ht = null;
+let mainWin = null, engineWin = null, tj = null, ht = null, store = null;
+const WIN_KEY = "window";            // 주 창의 크기·자리 기억 { x, y, width, height, maximized }
 const relay = createRelay((js) => {
   if (engineWin && !engineWin.isDestroyed()) engineWin.webContents.executeJavaScript(js).catch(e => console.error("[desktop] 엔진 명령 실패", e));
 });
@@ -98,9 +103,31 @@ function createEngine() {
   engineWin.loadURL(ENGINE);
 }
 
+// 화면들의 쓸 수 있는 넓이 — 주 화면이 맨 앞
+function workAreas() {
+  const primary = screen.getPrimaryDisplay();
+  return [primary, ...screen.getAllDisplays().filter(d => d.id !== primary.id)].map(d => d.workArea);
+}
+
+// 창 크기·자리를 기억한다 — 끌거나 늘이는 동안은 잠깐 기다렸다가 한 번만 적는다
+function rememberWindow(win) {
+  let t = 0;
+  const save = () => {
+    if (win.isDestroyed() || win.isFullScreen() || win.isMinimized()) return;
+    const b = win.isMaximized() ? win.getNormalBounds() : win.getBounds();
+    store.set(WIN_KEY, { x: b.x, y: b.y, width: b.width, height: b.height, maximized: win.isMaximized() });
+  };
+  const later = () => { clearTimeout(t); t = setTimeout(save, 500); };
+  win.on("resize", later); win.on("move", later);
+  win.on("maximize", save); win.on("unmaximize", save);
+  win.on("close", () => { clearTimeout(t); save(); });
+}
+
 function createMain() {
+  const saved = store.get(WIN_KEY);
+  const b = initialBounds(saved, workAreas());   // 처음엔 세로로 긴 창, 그 뒤로는 지난번 그대로
   mainWin = new BrowserWindow({
-    width: 1200, height: 860, minWidth: 900, minHeight: 640, show: !SMOKE && !E2E,
+    x: b.x, y: b.y, width: b.width, height: b.height, minWidth: MIN_W, minHeight: MIN_H, show: !SMOKE && !E2E,
     title: "항상예수께로", backgroundColor: "#ffffff",
     webPreferences: { preload: path.join(__dirname, "preload-app.js") }
   });
@@ -120,6 +147,8 @@ function createMain() {
     if (engineWin && !engineWin.isDestroyed()) engineWin.destroy();
     app.quit();
   });
+  if (saved && saved.maximized && !SMOKE && !E2E) mainWin.maximize();
+  if (!SMOKE) rememberWindow(mainWin);
   mainWin.loadURL(START);
 }
 
@@ -158,13 +187,18 @@ async function smoke() {
     if (page === "praise.html" && !(await mainWin.webContents.executeJavaScript("document.getElementById('alarm-btn').hidden"))) errors.push("praise.html: ⏰ 단추가 보인다");
   }
   if (process.env.SMOKE_SELFTEST) await mainWin.webContents.executeJavaScript("console.error('자기 시험'); setTimeout(() => { throw new Error('잡히지 않은 예외'); }, 0)").then(() => new Promise(r => setTimeout(r, 500)));   // 오류를 잡는지 시험
+  const userData = app.getPath("userData");
+  const bounds = mainWin.getBounds();
+  if (!store.get(WIN_KEY) && !(bounds.height > bounds.width)) errors.push("첫 창이 세로로 길지 않다: " + JSON.stringify(bounds));
+  // 개발 실행(설치본이 아닌 것)은 설치본과 다른 저장 폴더를 써야 한다 — 같은 폴더를 쓰면 대표 기록을 건드린다
+  if (!app.isPackaged && !process.env.DESKTOP_USER_DATA && !/-dev$/.test(userData)) errors.push("개발 실행이 설치본 저장 폴더를 쓴다: " + userData);
   const ok = main[1] && main[2] === "electron" && main[3] === "undefined" && main[4] && eng[0] === "object" && eng[1] === "function" && !errors.length;
-  process.stdout.write(JSON.stringify({ ok, main, engine: eng, errors }) + "\n");
+  process.stdout.write(JSON.stringify({ ok, main, engine: eng, errors, userData, bounds }) + "\n");
   app.exit(ok ? 0 : 1);
 }
 
 app.whenReady().then(() => {
-  const store = createStore(path.join(app.getPath("userData"), "desktop-settings.json"));
+  store = createStore(path.join(app.getPath("userData"), "desktop-settings.json"));
   tj = createTojesus({ store, candidates });
   ht = createHymnTree({ store, tojesusDir: () => tj.dir() });
   protocol.handle("app", (req) => handle(req, { wwwDir: WWW, tojesusDir: () => tj.dir() }));
@@ -174,7 +208,7 @@ app.whenReady().then(() => {
   createMain();
   if (SMOKE) smoke().catch(e => { console.error(e); app.exit(1); });
   if (E2E) mainWin.webContents.once("did-finish-load", () =>
-    require("./test/e2e-" + ({ rereg: "rereg", backup: "backup" }[process.env.DESKTOP_E2E_CASE] || "listen") + ".js")({ app, mainWin, tj, dir: process.env.DESKTOP_E2E_TJ }));
+    require("./test/e2e-" + ({ rereg: "rereg", backup: "backup", restorefile: "restorefile", window: "window" }[process.env.DESKTOP_E2E_CASE] || "listen") + ".js")({ app, mainWin, tj, dir: process.env.DESKTOP_E2E_TJ }));
 });
 
 app.on("window-all-closed", () => app.quit());
