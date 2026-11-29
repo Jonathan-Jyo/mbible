@@ -56,3 +56,9 @@ android/app/src/mini/assets/
 # 제작자가 만든 공용 데이터셋 — 473MB. 저장소에 넣지 않는다
 tojesus.zip
 tojesus/
+
+# 맥·데스크톱 판 (desktop/)
+desktop/node_modules/
+desktop/www/
+desktop/dist/
+산출물DMG/
