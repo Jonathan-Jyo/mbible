@@ -34,7 +34,8 @@
 
   // 이 기기에서 받아쓰기가 되나 — 기기는 한 번만 묻고, 끔 설정은 매번 본다
   function available() {
-    if (isOff()) return Promise.resolve(false);
+    // 맥 판(Electron)에는 webkitSpeechRecognition 이 있으나 음성 서버를 쓸 수 없어 늘 실패한다 — 🎙 를 보이지 않는다
+    if (isOff() || window.DESKTOP_EDITION) return Promise.resolve(false);
     if (_avail) return _avail;
     const native = nativePlugin();
     _avail = native

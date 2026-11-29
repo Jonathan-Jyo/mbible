@@ -8,6 +8,7 @@
 //   hymn-folder.js 는 read 가 실패하면 null 로 넘어간다.
 // ─────────────────────────────────────────────────────────────────────
 const fs = require("node:fs");
+const fsp = require("node:fs/promises");
 const path = require("node:path");
 const { safeRel, AUDIO_EXT } = require("./rules.js");
 
@@ -48,10 +49,10 @@ function createHymnTree({ store, tojesusDir }) {
     while (queue.length && !cut) {
       const [d, rel, depth] = queue.shift();
       let kids;
-      try { kids = fs.readdirSync(d, { withFileTypes: true }); } catch (e) { continue; }
+      try { kids = await fsp.readdir(d, { withFileTypes: true }); } catch (e) { continue; }   // 기다리는 읽기 쓰지 않음(검토 I-2)
       for (const k of kids) {
         if (k.name.startsWith(".")) continue;
-        const r = rel ? rel + "/" + k.name : k.name;
+        const r = rel ? rel + "/" + k.name.normalize("NFC") : k.name.normalize("NFC");   // 자모 분리 이름도 NFC 로(검토 I-1)
         if (k.isDirectory()) { if (depth + 1 < MAX_DEPTH) queue.push([path.join(d, k.name), r, depth + 1]); continue; }
         if (!AUDIO_EXT.test(k.name)) continue;
         if (files.length >= MAX_FILES) { cut = true; break; }

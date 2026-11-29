@@ -6,7 +6,8 @@
 //   · 웹이 부르는 「네이티브」 손발은 IPC 로 받는다 — tj:* (TojesusFolder) · ht:* (HymnTree) · bg:* · app:exit
 //   설계: docs/superpowers/specs/2026-11-30-desktop-mac-design.md
 // ─────────────────────────────────────────────────────────────────────
-const { app, BrowserWindow, protocol, ipcMain, dialog, Menu } = require("electron");
+const { app, BrowserWindow, protocol, ipcMain, dialog, Menu, shell } = require("electron");
+const { linkTarget } = require("./lib/links.js");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -102,6 +103,17 @@ function createMain() {
     width: 1200, height: 860, minWidth: 900, minHeight: 640, show: !SMOKE && !E2E,
     title: "항상예수께로", backgroundColor: "#ffffff",
     webPreferences: { preload: path.join(__dirname, "preload-app.js") }
+  });
+  // 바깥 주소(유튜브·화잇 원문·메일)는 맥의 기본 브라우저로 — 앱 창으로 열면 메뉴도 뒤로 가기도 없다
+  mainWin.webContents.setWindowOpenHandler(({ url }) => {
+    if (linkTarget(url) === "external") shell.openExternal(url).catch(e => console.error("[desktop] 바깥 주소를 열지 못했습니다", e));
+    return { action: "deny" };
+  });
+  mainWin.webContents.on("will-navigate", (e, url) => {
+    const t = linkTarget(url);
+    if (t === "app") return;
+    e.preventDefault();
+    if (t === "external") shell.openExternal(url).catch(err => console.error("[desktop] 바깥 주소를 열지 못했습니다", err));
   });
   mainWin.on("closed", () => {
     mainWin = null;
