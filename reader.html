@@ -3007,7 +3007,12 @@ async function renderEgwPage() {
     g.shown = A.got; g.min = A.min; g.max = A.max;
     const asked = (A.got !== g.page)
       ? `<div class="egw-chap">${g.page}쪽은 따로 나뉘어 있지 않아 ${A.got}쪽에 이어져 있습니다</div>` : "";
-    const head = A.chapter ? `<div class="egw-chap">${escapeHtml(A.chapter)}</div>` : "";
+    // 장 제목 — 한글판은 한글 제목으로(장 이름 칸이 영문인 옛 판 대비). 그 장 첫 쪽에서 본문 첫 줄이 곧 그 제목이면
+    // 두 번 보이지 않게 머리는 빼고 본문 첫 줄을 둔다(문단 번호는 그대로 — 칠한 자리가 어긋나지 않게)
+    egwChapters(await openBdb(primary), primary);
+    const chapTitle = A.chapter ? egwChapTitle(primary, A.chapter) : "";
+    const firstPara = egwParas(A.ptext, A.chapter)[0] || "";
+    const head = chapTitle && firstPara.trim() !== chapTitle.trim() ? `<div class="egw-chap">${escapeHtml(chapTitle)}</div>` : "";
     let html;
     if (g.mode === "duo") {
       const B = await egwFetch(g.ids.en, A.got);
@@ -3051,18 +3056,31 @@ async function renderEgwPage() {
 const _egwTocCache = {};   // 책 하나당 한 번만 훑는다 — 쪽을 넘길 때마다 다시 셀 일이 아니다
 function egwChapters(db, id) {
   if (_egwTocCache[id]) return _egwTocCache[id];
-  const r = db.exec(`SELECT page, chapter FROM Egw ORDER BY page`);
-  _egwTocCache[id] = _egwChapScan(r);
+  // 한글판이면 그 장 첫 쪽 본문의 첫 줄도 함께 읽는다 — 장 이름 칸이 영문인 옛 한글판이 있다(v5.36.1)
+  const ko = String(id).startsWith("egw:ko_");
+  const r = db.exec(`SELECT page, chapter${ko ? ", substr(ptext, 1, 160)" : ""} FROM Egw ORDER BY page`);
+  _egwTocCache[id] = _egwChapScan(r, ko);
+  _egwChapName[id] = {};
+  _egwTocCache[id].forEach(c => { _egwChapName[id][c.raw] = c.name; });
   return _egwTocCache[id];
 }
-function _egwChapScan(r) {
+// 장 이름(Egw.chapter) → 보일 이름. 한글판인데 장 이름 칸이 영문인 책(부조와 선지자·사도행적·대쟁투·선지자와 왕·
+// 정로의 계단의 옛 판 — 「Chap. 1 - Why was Sin Permitted?」)은 그 장 첫 쪽 본문의 첫 줄(「제 1 장 죄가 용납된 이유」)을 쓴다
+const _egwChapName = {};
+function egwChapTitle(id, chapter) { return (_egwChapName[id] && _egwChapName[id][chapter]) || chapter; }
+function _egwKoTitle(chapter, head) {
+  if (/[가-힣]/.test(chapter || "")) return chapter;
+  const first = String(head || "").split(/\n/)[0].replace(/[*＊]+$/, "").trim();   // 끝의 각주 표시(*)는 뗀다
+  return (/[가-힣]/.test(first) && first.length <= 60) ? first : chapter;
+}
+function _egwChapScan(r, ko) {
   if (!r.length) return [];
   const out = [];
   let prev = null;
-  for (const [page, chap] of r[0].values) {
+  for (const [page, chap, head] of r[0].values) {
     const c = (chap || "").trim();
     if (!c || c === prev) continue;
-    out.push({ page, name: c });
+    out.push({ page, raw: c, name: ko ? _egwKoTitle(c, head) : c });
     prev = c;
   }
   return out;
