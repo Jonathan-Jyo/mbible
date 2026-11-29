@@ -4,7 +4,8 @@
   "description": "항상예수께로 맥·데스크톱 판 (Electron)",
   "main": "main.js",
   "scripts": {
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "smoke": "electron . --smoke"
   },
   "devDependencies": {
     "electron": "45.3.2",
