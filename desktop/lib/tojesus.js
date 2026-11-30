@@ -62,9 +62,18 @@ function createTojesus({ store, candidates }) {
     }
     return { ...statusObj(), found: false, roots };
   }
-  /** 고르기 창에서 고른 폴더 — 이름이 tojesus 면 그것, 아니면 그 안의 tojesus(없으면 만든다) */
+  /** 고르기 창에서 고른 폴더 — 이름이 tojesus 면 그것, 아니면 그 안의 tojesus(없으면 만든다).
+   *  대소문자는 가리지 않는다 — 「Tojesus」를 고르면 그 폴더를 쓴다(안에 tojesus 를 또 만들지 않는다, 최종 검토 M-7) */
   async function link(absDir) {
-    const target = path.basename(absDir) === NAME ? absDir : path.join(absDir, NAME);
+    const same = (n) => n.normalize("NFC").toLowerCase() === NAME;
+    let target;
+    if (same(path.basename(absDir))) target = absDir;
+    else {
+      let kids = [];
+      try { kids = fs.readdirSync(absDir, { withFileTypes: true }); } catch (e) { kids = []; }
+      const hit = kids.find(k => k.isDirectory() && same(k.name));
+      target = path.join(absDir, hit ? hit.name : NAME);
+    }
     fs.mkdirSync(target, { recursive: true });
     store.set(KEY, target);
     return { ...statusObj(), ok: true };
@@ -115,13 +124,14 @@ function createTojesus({ store, candidates }) {
   }
 
   // ── 조각 읽기 ──
-  async function openRead(o = {}) {
+  // owner: 연 화면(webContents id) — 그 화면이 바뀌거나 닫히면 releaseOwner 로 닫는다(최종 검토 M-4)
+  async function openRead(o = {}, owner) {
     const abs = inside(o.rel);
     const fh = await fsp.open(abs, "r");
     let size;
     try { size = (await fh.stat()).size; } catch (e) { await fh.close().catch(() => {}); throw e; }
     const h = nextHandle++;
-    streams.set(h, { fh, pos: 0 });
+    streams.set(h, { fh, pos: 0, owner });
     return { handle: h, size };
   }
   function closeStream(h) {
@@ -167,53 +177,62 @@ function createTojesus({ store, candidates }) {
     }
     throw new Error("같은 이름의 파일이 너무 많습니다: " + leaf);
   }
-  async function praiseWriteBegin(o = {}) {
+  // 쓰기도 기다리지 않는 쓰기(FileHandle) — 구글 드라이브 폴더에서 앱이 멈추지 않게
+  async function praiseWriteBegin(o = {}, owner) {
     const area = o.area || "praise";
     if (!WRITE_AREAS.has(area)) return reject(NOT_HERE);
     if (!safeRel(o.dest)) throw new Error("경로가 올바르지 않습니다");
     const size = o.size == null ? -1 : Number(o.size);
     const at = place(area, o.dest, size);
     if (at.same) return { same: true, path: at.rel };
-    fs.mkdirSync(at.dirAbs, { recursive: true });
+    await fsp.mkdir(at.dirAbs, { recursive: true });
     const tmp = at.abs + PART;
-    const fd = fs.openSync(tmp, "w");
+    const fh = await fsp.open(tmp, "w");
     const h = nextHandle++;
-    outs.set(h, { fd, tmp, dst: at.abs, path: at.rel, size, wrote: 0 });
+    outs.set(h, { fh, tmp, dst: at.abs, path: at.rel, size, wrote: 0, owner });
     return { handle: h, path: at.rel };
   }
-  function dropOut(h) {
+  async function dropOut(h) {
     const w = outs.get(h); if (!w) return null;
     outs.delete(h);
-    try { fs.closeSync(w.fd); } catch (e) { /* 이미 닫혔다 */ }
+    await w.fh.close().catch(() => { /* 이미 닫혔다 */ });
     return w;
   }
   async function praiseWriteChunk(o = {}) {
     const w = outs.get(o.handle);
     if (!w) throw new Error("열린 파일이 없습니다");
     const b = Buffer.from(String(o.data || ""), "base64");
-    try { fs.writeSync(w.fd, b); w.wrote += b.length; }
-    catch (e) { const d = dropOut(o.handle); try { fs.rmSync(d.tmp, { force: true }); } catch (x) {} throw new Error("쓰지 못했습니다: " + e.message); }
+    try { await w.fh.write(b); w.wrote += b.length; }
+    catch (e) { const d = await dropOut(o.handle); if (d) await fsp.rm(d.tmp, { force: true }); throw new Error("쓰지 못했습니다: " + e.message); }
     return {};
   }
   async function praiseWriteEnd(o = {}) {
-    const w = dropOut(o.handle);
+    const w = await dropOut(o.handle);
     if (!w) throw new Error("열린 파일이 없습니다");
     if (w.size >= 0 && w.wrote !== w.size) {
-      fs.rmSync(w.tmp, { force: true });
+      await fsp.rm(w.tmp, { force: true });
       throw new Error(`크기가 맞지 않습니다(${w.wrote}/${w.size})`);
     }
-    fs.renameSync(w.tmp, w.dst);
+    await fsp.rename(w.tmp, w.dst);
     return { path: w.path };
   }
   async function praiseWriteAbort(o = {}) {
-    const w = dropOut(o.handle);
-    if (w) fs.rmSync(w.tmp, { force: true });
+    const w = await dropOut(o.handle);
+    if (w) await fsp.rm(w.tmp, { force: true });
     return {};
+  }
+
+  /** 그 화면(owner)이 열어 둔 조각 읽기·쓰기를 모두 닫는다 — 쓰던 임시 파일은 지운다. 돌려줌: 닫은 수 */
+  async function releaseOwner(owner) {
+    let n = 0;
+    for (const [h, s] of [...streams]) if (s.owner === owner) { closeStream(h); n++; }
+    for (const [h, w] of [...outs]) if (w.owner === owner) { await dropOut(h); await fsp.rm(w.tmp, { force: true }); n++; }
+    return n;
   }
 
   const notHere = () => reject(NOT_HERE);
   return {
-    dir, link,
+    dir, link, releaseOwner,
     status, findDefault, forget, scan, ensureDirs,
     allFilesStatus: async () => ({ granted: true }),
     requestAllFiles: async () => ({ granted: true }),

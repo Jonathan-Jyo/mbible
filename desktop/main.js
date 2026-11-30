@@ -72,7 +72,8 @@ function wireIpc() {
   const TJ_METHODS = ["status", "findDefault", "forget", "scan", "ensureDirs", "allFilesStatus", "requestAllFiles",
     "openRead", "readNext", "closeRead", "praiseWriteBegin", "praiseWriteChunk", "praiseWriteEnd", "praiseWriteAbort",
     "pickZip", "zipList", "zipExtract", "cancelExtract", "deleteDoc", "praiseCopy", "attachMigrate", "praiseDropPart"];
-  for (const m of TJ_METHODS) ipcMain.handle("tj:" + m, (_e, o) => tj[m](o || {}));
+  // 둘째 인자 = 부른 화면 — 그 화면이 바뀌거나 닫히면 열어 둔 조각 읽기·쓰기를 닫는다(releaseOwner)
+  for (const m of TJ_METHODS) ipcMain.handle("tj:" + m, (e, o) => tj[m](o || {}, e.sender.id));
   ipcMain.handle("tj:pick", async () => {
     const r = await dialog.showOpenDialog(mainWin, {
       title: "tojesus 폴더 고르기", buttonLabel: "이 폴더로",
@@ -85,7 +86,7 @@ function wireIpc() {
   for (const m of ["adopt", "saved", "forget", "list", "uri", "pick", "read", "openRead", "readNext", "closeRead"]) {
     ipcMain.handle("ht:" + m, (_e, o) => ht[m](o || {}));
   }
-  ipcMain.handle("bg:engine", (_e, json) => { relay.command(String(json)); return {}; });
+  ipcMain.handle("bg:engine", (_e, json) => { relay.command(String(json)); return {}; });   // JSON 이 아니면 relay 가 던진다 → 화면은 거절을 받는다
   ipcMain.on("bg:ready", () => relay.ready());
   ipcMain.on("bg:state", (_e, json) => {
     let st; try { st = JSON.parse(json); } catch (e) { return; }
@@ -94,13 +95,26 @@ function wireIpc() {
   ipcMain.handle("app:exit", () => { setImmediate(() => app.quit()); return {}; });
 }
 
+let quitting = false;
+app.on("before-quit", () => { quitting = true; });
+
 function createEngine() {
-  engineWin = new BrowserWindow({
+  const win = new BrowserWindow({
     show: false, width: 200, height: 200,
     webPreferences: { preload: path.join(__dirname, "preload-engine.js"), backgroundThrottling: false }
   });
-  engineWin.webContents.on("did-start-loading", () => relay.reset());
-  engineWin.loadURL(ENGINE);
+  engineWin = win;
+  win.webContents.on("did-start-loading", () => relay.reset());
+  // 숨은 재생 창이 죽으면(렌더러가 꺼짐) 새로 띄운다 — 화면들에는 「멈춤」을 알려 재생 중으로 굳지 않게(최종 검토 M-3)
+  win.webContents.on("render-process-gone", (_e, details) => {
+    console.error("[desktop] 숨은 재생 창이 꺼졌습니다 — 다시 띄웁니다", details && details.reason);
+    relay.reset();
+    if (engineWin === win) engineWin = null;
+    for (const w of BrowserWindow.getAllWindows()) if (w !== win && !w.isDestroyed()) w.webContents.send("bg:state", { ev: "stop", paused: true });
+    if (!win.isDestroyed()) win.destroy();
+    if (!quitting) setTimeout(() => { if (!quitting && !engineWin) createEngine(); }, 500);
+  });
+  win.loadURL(ENGINE);
 }
 
 // 화면들의 쓸 수 있는 넓이 — 주 화면이 맨 앞
@@ -142,6 +156,14 @@ function createMain() {
     e.preventDefault();
     if (t === "external") shell.openExternal(url).catch(err => console.error("[desktop] 바깥 주소를 열지 못했습니다", err));
   });
+  // 화면을 옮기거나 다시 읽으면 그 화면이 열어 둔 tojesus 조각 읽기·쓰기를 닫는다(최종 검토 M-4)
+  const wcId = mainWin.webContents.id;
+  const release = () => { tj.releaseOwner(wcId).catch(e => console.error("[desktop] 손잡이를 닫지 못했습니다", e)); };
+  mainWin.webContents.on("did-start-navigation", (d) => {
+    const det = d && typeof d === "object" && "isMainFrame" in d ? d : null;   // Electron 판마다 모양이 다르다
+    if (!det || (det.isMainFrame && !det.isSameDocument)) release();
+  });
+  mainWin.webContents.on("destroyed", release);
   mainWin.on("closed", () => {
     mainWin = null;
     if (engineWin && !engineWin.isDestroyed()) engineWin.destroy();
@@ -207,8 +229,13 @@ app.whenReady().then(() => {
   createEngine();
   createMain();
   if (SMOKE) smoke().catch(e => { console.error(e); app.exit(1); });
-  if (E2E) mainWin.webContents.once("did-finish-load", () =>
-    require("./test/e2e-" + ({ rereg: "rereg", backup: "backup", restorefile: "restorefile", window: "window", cmthl: "cmthl" }[process.env.DESKTOP_E2E_CASE] || "listen") + ".js")({ app, mainWin, tj, dir: process.env.DESKTOP_E2E_TJ }));
+  if (E2E) mainWin.webContents.once("did-finish-load", () => {
+    // 설치본에는 test/ 가 없다 — 꺼지지 말고 까닭을 알리고 끝낸다(최종 검토 M-6)
+    let run;
+    try { run = require("./test/e2e-" + ({ rereg: "rereg", backup: "backup", restorefile: "restorefile", window: "window", cmthl: "cmthl", engine: "engine" }[process.env.DESKTOP_E2E_CASE] || "listen") + ".js"); }
+    catch (e) { process.stdout.write(JSON.stringify({ ok: false, error: "이 판에는 실물 시험이 들어 있지 않습니다(개발 실행에서 돌리세요)" }) + "\n"); return app.exit(1); }
+    run({ app, mainWin, engineWin, getEngine: () => engineWin, tj, dir: process.env.DESKTOP_E2E_TJ });
+  });
 });
 
 app.on("window-all-closed", () => app.quit());

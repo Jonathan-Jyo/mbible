@@ -311,19 +311,30 @@ const PlayEngine = (() => {
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") relay(); });
     // 잠금화면·이어폰 단추(브라우저가 허락하는 만큼)
     subscribe((st) => {
-      if (st.ev === "stop") { relay(); return; }
+      if (st.ev === "stop") { relay(); bindMediaSession(st, core); return; }
       if (st.ev !== "track" && st.ev !== "play" && st.ev !== "pause") return;
       relay();
-      const ms = navigator.mediaSession;
-      if (!ms || !st.id) return;
-      try {
-        ms.metadata = new MediaMetadata({ title: st.title, artist: "", album: "매일찬양" });
-        ms.setActionHandler("play", () => core.run("play"));
-        ms.setActionHandler("pause", () => core.run("pause"));
-        ms.setActionHandler("previoustrack", () => core.run("prev"));
-        ms.setActionHandler("nexttrack", () => core.run("next"));
-      } catch (e) { /* 이 브라우저에는 잠금화면 조절이 없다 */ }
+      bindMediaSession(st, core);
     });
+  }
+
+  // 키보드 재생 키·「지금 재생 중」(Media Session) — 브라우저 화면, 그리고 맥 판의 숨은 재생 창(v5.38.1)이 쓴다.
+  // 안드로이드 앱의 숨은 재생 창은 알림 줄(BgPlayService)이 맡으므로 부르지 않는다
+  function bindMediaSession(st, core) {
+    const ms = navigator.mediaSession;
+    if (!ms || typeof MediaMetadata === "undefined") return;
+    try {
+      if (st.ev === "stop") { ms.metadata = null; ms.playbackState = "none"; return; }
+      // 재생 위치(time)는 바뀐 칸만 0.45초마다 온다 — 곡 id 가 없다고 비우면 「지금 재생 중」이 계속 지워진다
+      if (st.ev !== "track" && st.ev !== "play" && st.ev !== "pause") return;
+      if (!st.id) return;
+      ms.metadata = new MediaMetadata({ title: st.title || "", artist: "항상예수께로", album: st.source === "listen" ? "말씀듣기" : "매일찬양" });
+      ms.playbackState = st.paused ? "paused" : "playing";
+      ms.setActionHandler("play", () => core.run("play"));
+      ms.setActionHandler("pause", () => core.run("pause"));
+      ms.setActionHandler("previoustrack", () => core.run("prev"));
+      ms.setActionHandler("nexttrack", () => core.run("next"));
+    } catch (e) { /* 이 브라우저에는 잠금화면 조절이 없다 */ }
   }
 
   // ── 화면(리모컨) 쪽 ─────────────────────────────────────────────────────
@@ -386,7 +397,9 @@ const PlayEngine = (() => {
       stop: () => call(() => N.bgStop()),
       addListener: (ev, fn) => { window.__bgAction = fn; return Promise.resolve({ remove() {} }); }
     };
-    const core = createCore((st) => N.post(JSON.stringify(st)), nativeBg);
+    // 맥 판(DESKTOP_EDITION)은 알림 줄이 없어 키보드 재생 키·「지금 재생 중」을 Media Session 으로 맡는다
+    const desk = !!window.DESKTOP_EDITION;
+    const core = createCore((st) => { N.post(JSON.stringify(st)); if (desk) bindMediaSession(st, core); }, nativeBg);
     window.__engineCmd = (msg) => core.run(msg && msg.cmd, msg && msg.args);
     N.ready();
   }
