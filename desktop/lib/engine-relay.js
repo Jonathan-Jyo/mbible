@@ -9,8 +9,9 @@ function createRelay(send) {
   let pending = [];
   const jsOf = (json) => "window.__engineCmd&&window.__engineCmd(" + json + ")";
   return {
+    // 숨은 창에 넣기 전에 JSON 으로 한 번 거른다 — JSON 이 아니면 던진다(코드가 섞여 들어가지 못하게, 최종 검토 M-2)
     command(json) {
-      const js = jsOf(json);
+      const js = jsOf(JSON.stringify(JSON.parse(String(json))));
       if (isReady) send(js); else pending.push(js);
     },
     ready() {
