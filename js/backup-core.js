@@ -315,6 +315,32 @@ const BackupCore = (() => {
   //   · overwrite: 이 백업이 담당하는 범위의 기존 키를 먼저 지우고 넣는다
   //     (백업에 없는 항목 = 지운 항목이라는 뜻이 되도록)
   //   · merge: 배열·객체는 항목 단위로 합치고, 나머지는 백업 값으로 갱신
+  // ── 복원 전에 무엇이 든 백업인지 — 복원 창이 보여 준다(v5.38.0) ─────────
+  // 같은 이름의 백업이 여럿이면 어느 날 것인지 헷갈렸다(2026-11-30 대표 — 10-02 와 11-30)
+  async function peek(file) {
+    if (typeof JSZip === "undefined") throw new Error("복원 도구(JSZip)를 불러오지 못했습니다");
+    const zip = await JSZip.loadAsync(file);
+    const metaFile = zip.file("backup.json");
+    if (!metaFile) throw new Error("이 앱의 백업 파일이 아닙니다");
+    const meta = JSON.parse(await metaFile.async("string"));
+    return Object.assign(describe(meta), { keys: Object.keys(meta.local || {}).length });
+  }
+  // backup.json → { when: "2026년 11월 30일 08:09", whenShort: "11월 30일", what: "전체" | "성경읽기 · …", heavy }
+  function describe(meta) {
+    const m = meta || {};
+    const p = (n) => String(n).padStart(2, "0");
+    let when = "날짜 모름", whenShort = "날짜 모르는";
+    if (m.exportedAt) {
+      const d = new Date(m.exportedAt);
+      when = `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일 ${p(d.getHours())}:${p(d.getMinutes())}`;
+      whenShort = `${d.getMonth() + 1}월 ${d.getDate()}일`;
+    }
+    const scopes = Array.isArray(m.scopes) && m.scopes.length ? m.scopes : ALL_SCOPES;
+    const all = ALL_SCOPES.every(s => scopes.includes(s));
+    const what = all ? "전체" : scopes.map(s => (SCOPES[s] && SCOPES[s].label) || s).join(" · ");
+    return { when, whenShort, what, heavy: !!m.includeHeavy };
+  }
+
   async function restore(file, { mode = "merge" } = {}) {
     if (typeof JSZip === "undefined") throw new Error("복원 도구(JSZip)를 불러오지 못했습니다");
     const zip = await JSZip.loadAsync(file);
@@ -398,6 +424,6 @@ const BackupCore = (() => {
     return _zipP;
   }
 
-  return { SCOPES, ALL_SCOPES, collectLocal, create, download, shareBackup, restore,
+  return { SCOPES, ALL_SCOPES, collectLocal, create, download, shareBackup, restore, peek, describe,
            dateStr, markBackedUp, lastBackupAt, daysSinceBackup, ensureJSZip };
 })();
