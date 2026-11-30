@@ -20,7 +20,7 @@ module.exports = async function e2e({ app, mainWin }) {
       return app.exit(out.ok ? 0 : 1);
     }
     const b64 = fs.readFileSync(process.env.DESKTOP_E2E_ZIP).toString("base64");
-    if (process.env.DESKTOP_E2E_PHASE === "ui") {             // 화면 그대로 — 첫화면 전체 백업의 「📥 백업에서 복원」 → 파일 → [취소]=합치기 → 다시 읽기
+    if (process.env.DESKTOP_E2E_PHASE === "ui") {             // 화면 그대로 — 첫화면 전체 백업의 「📥 백업에서 복원」 → 파일 → [합치기] → 다시 읽기
       await mainWin.loadURL("app://local/index.html"); await sleep(1500);
       out.before = await lens();
       out.ui = await js(`(async () => {
@@ -31,8 +31,12 @@ module.exports = async function e2e({ app, mainWin }) {
         const bin = Uint8Array.from(atob(${JSON.stringify(b64)}), c => c.charCodeAt(0));
         const dt = new DataTransfer(); dt.items.add(new File([bin], "b.zip", { type: "application/zip" }));
         input.files = dt.files; input.dispatchEvent(new Event("change"));
+        await new Promise(r => setTimeout(r, 800));
+        const m = document.querySelector(".bk-modal");               // v5.38.0 세 단추 창 — [합치기]
+        const shown = m ? m.innerText.split(String.fromCharCode(10)).slice(0, 3).join(" / ") : "";
+        if (m) m.querySelector('button[data-mode="merge"]').click();
         await new Promise(r => setTimeout(r, 600));
-        return { status: box.querySelector(".bk-status").textContent };
+        return { modal: shown, status: box.querySelector(".bk-status").textContent };
       })()`);
       await sleep(4000);                                       // 900ms 뒤 화면을 다시 읽는다
       out.afterUi = await lens();
