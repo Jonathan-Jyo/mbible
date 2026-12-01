@@ -4282,14 +4282,20 @@ function renderTdProgress() {
      <div class="td-prog-sub">구약 ${s.ot}/929 (${otPct}%) · 신약 ${s.nt}/260 (${ntPct}%)</div>
      <div class="td-bar"><div class="td-bar-fill" style="width:${pct}%"></div></div>`;
 }
-function renderTongdokGrid() {
+// keep: 칸을 눌러 다시 그릴 때 — 펼쳐 둔 책과 보던 자리를 그대로 둔다(v5.39.1 — 예전엔 지금 읽는 책만 펼치고
+//       그리로 옮겨, 출애굽기를 펼쳐 표시하면 곧 접혀 다음 장을 누를 수 없었다). 처음 열 때는 지금 읽는 책만 펼치고 그리로
+function renderTongdokGrid(opts) {
+  const keep = !!(opts && opts.keep);
+  const body0 = $("#td-body");
+  const wasOpen = keep ? new Set([...body0.querySelectorAll(".td-book.open")].map(el => +el.dataset.b)) : null;
+  const scroll0 = keep ? body0.scrollTop : 0;
   const today = _todayStr();
   const curBook = state.bookIdx + 1, curChap = state.chapter;
   let html = `<div class="td-hint">칸 탭 = 읽음/안읽음 전환 · 길게 누름 = 그 장으로 이동</div>`;
   html += BOOKS.map(([code, ko], i) => {
     const bookNum = i + 1, cnt = CHAP_COUNTS[i] || 1;
     let read = 0; for (let c = 1; c <= cnt; c++) if (isChapterRead(bookNum, c)) read++;
-    const open = bookNum === curBook;
+    const open = keep ? wasOpen.has(bookNum) : bookNum === curBook;
     let cells = "";
     for (let c = 1; c <= cnt; c++) {
       const isR = isChapterRead(bookNum, c);
@@ -4307,6 +4313,7 @@ function renderTongdokGrid() {
   }).join("");
   const body = $("#td-body");
   body.innerHTML = html;
+  if (keep) { body.scrollTop = scroll0; return; }
   const cur = body.querySelector(".td-book.open"); if (cur) cur.scrollIntoView({ block: "start" });
 }
 // 통독표 셀: 탭=토글 / 길게=이동 (이벤트 위임)
@@ -4327,7 +4334,7 @@ function renderTongdokGrid() {
     if (long) { long = false; return; }
     const b = +cell.dataset.b, c = +cell.dataset.c;
     markChapterRead(b, c, !isChapterRead(b, c));
-    renderTdProgress(); renderTongdokGrid();
+    renderTdProgress(); renderTongdokGrid({ keep: true });
     if (b === state.bookIdx + 1 && c === state.chapter) updateReadBadge();
   });
 })();
