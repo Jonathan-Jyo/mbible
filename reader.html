@@ -199,6 +199,9 @@
   .cmt-ref { color: var(--gold); text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px; cursor: pointer; border-radius: 3px; }
   .cmt-ref:hover, .cmt-ref:focus-visible { text-decoration-style: solid; outline: none; background: rgba(201,168,76,0.12); }
   body.hl-mode #reader .cmt-ref { text-decoration: none; color: inherit; }   /* 칠하는 중에는 그냥 글 */
+  /* 같은 장 안의 「M절」 링크 — 밑줄·색 없이 누르면 가기만(v5.41.0 대표 요청) */
+  .cmt-ref.cmt-ref-quiet { color: inherit; text-decoration: none; }
+  .cmt-ref.cmt-ref-quiet:hover, .cmt-ref.cmt-ref-quiet:focus-visible { text-decoration: none; }
   .inline-cmt.ic-commentary { border-left-color: rgba(201,168,76,0.5); color: var(--cmt-text); }
   .inline-cmt .ic-src { color: var(--gold); font-weight: 700; font-size: 0.9em; opacity: 0.9; margin-right: 3px; }
   /* 묵상노트 절 사이 보기 — 내가 쓴 글이라 주석보다 또렷하게(파랑 계열) */
@@ -1295,6 +1298,7 @@
 <script src="js/backup-ui.js?v=3"></script>
 <script src="js/egw-link.js?v=1"></script>
 <script src="js/hl-keys.js?v=1"></script>
+<script src="js/cmt-verse-words.js?v=1"></script>
 <script>
 // ═══════════════════════════════════════════
 // 상수
@@ -5050,9 +5054,9 @@ function _textNodes(root, skipSel) {
 //   「1955년」「17명」 같은 것은 숫자 뒤가 막혀 걸리지 않는다
 const _CMT_REF_CONT_RE = /^(\s*[,;]\s*)(?:(\d{1,3})\s?:\s?(\d{1,3})|(\d{1,3}))(?:\s?[-~–]\s?\d{1,3})?(?![\d:가-힣A-Za-z])/;
 const _CMT_PUNCT_RE = /[^\s가-힣A-Za-z0-9]/;   // 낱말에 붙은 문장부호(; , . ) 」 등)
-function _cmtRefSpan(text, b, c, v) {
+function _cmtRefSpan(text, b, c, v, quiet) {
   const a = document.createElement("span");
-  a.className = "cmt-ref"; a.setAttribute("role", "link"); a.tabIndex = 0;
+  a.className = "cmt-ref" + (quiet ? " cmt-ref-quiet" : ""); a.setAttribute("role", "link"); a.tabIndex = 0;
   a.dataset.b = b; a.dataset.c = c; a.dataset.v = v;
   a.title = `${IDX_ABBR[b - 1] || ""} ${c}:${v} 로 가기`;
   a.textContent = text;
@@ -5121,6 +5125,45 @@ function _linkBareCmtRefs(root, b) {
     w.textContent = ""; w.appendChild(frag);
   });
 }
+// 글로 풀어 쓴 장절 — 「12장, 특히 15, 16절」「여기 6~8절」「신명기 32장 11절」「시편 104편 30절」「창 6장」(v5.41.0, 대표 요청)
+//   규칙은 js/cmt-verse-words.js(표본 100곳으로 고름). 낱말 순번을 매긴 뒤 낱말 안의 숫자만 감싼다 — 형광펜 순번 그대로.
+//   이미 링크가 든 낱말(장:절)은 「#」로 가려 건드리지 않는다
+let _cvw = null;
+function _linkWordedCmtRefs(root, b, c) {
+  if (typeof CmtVerseWords === "undefined") return;
+  if (!_cvw) _cvw = CmtVerseWords.create({ books: BOOKS.map(x => x[1]), abbr: KO_ABBR, chapCounts: CHAP_COUNTS });
+  const words = [...root.querySelectorAll(".cw")];
+  if (!words.length) return;
+  const starts = []; let text = "";
+  words.forEach((w, i) => {
+    if (i) text += " ";
+    starts.push(text.length);
+    const linked = w.closest(".cmt-ref") || w.querySelector(".cmt-ref");
+    text += linked ? "#".repeat(w.textContent.length) : w.textContent;
+  });
+  const segs = _cvw.scan(text, b, c);
+  if (!segs.length) return;
+  const byWord = new Map();
+  for (const sg of segs) {
+    let k = starts.length - 1; while (k > 0 && starts[k] > sg.start) k--;
+    const ws = starts[k], wl = words[k].textContent.length;
+    if (sg.end > ws + wl) continue;                       // 낱말을 넘는 것은 감싸지 않는다
+    if (!byWord.has(k)) byWord.set(k, []);
+    byWord.get(k).push(Object.assign({}, sg, { start: sg.start - ws, end: sg.end - ws }));
+  }
+  byWord.forEach((list, k) => {
+    const w = words[k], t = w.textContent;
+    const frag = document.createDocumentFragment(); let last = 0;
+    list.sort((x, y) => x.start - y.start).forEach(sg => {
+      if (sg.start < last) return;
+      if (sg.start > last) frag.appendChild(document.createTextNode(t.slice(last, sg.start)));
+      frag.appendChild(_cmtRefSpan(t.slice(sg.start, sg.end), sg.b, sg.c, sg.v, sg.quiet));
+      last = sg.end;
+    });
+    if (last < t.length) frag.appendChild(document.createTextNode(t.slice(last)));
+    w.textContent = ""; w.appendChild(frag);
+  });
+}
 // 낱말을 감싸고 저장된 색을 입힌다
 function _wrapCmtWords(root) {
   const hlw = _cmtHlAt(root.dataset.cmtSrc, root.dataset.b, root.dataset.c, root.dataset.v) || {};
@@ -5152,6 +5195,7 @@ function decorateCmt(el, src, b, c, v) {
   _linkCmtRefs(el);
   _wrapCmtWords(el);
   _linkBareCmtRefs(el, +b);   // 낱말 순번을 매긴 뒤에(v5.40.0)
+  _linkWordedCmtRefs(el, +b, +c);   // 글로 풀어 쓴 장절(v5.41.0)
 }
 function _cmtRoots(src, b, c, v) {
   return document.querySelectorAll(`[data-cmt-src="${CSS.escape(String(src))}"][data-b="${b}"][data-c="${c}"][data-v="${v}"]`);

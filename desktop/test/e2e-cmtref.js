@@ -26,6 +26,13 @@ module.exports = async function e2e({ app, mainWin, tj, dir }) {
     out.words = await js(`[...document.querySelectorAll("#reader .inline-cmt")].map(d => d.querySelectorAll(".cw").length)`);
     out.bare = await js(`[...document.querySelectorAll("#reader .inline-cmt .cw .cmt-ref")].map(a => a.textContent + "→" + a.dataset.b + ":" + a.dataset.c + ":" + a.dataset.v)`);
     const want = ["12:51→2:12:51", "20:2→2:20:2", "8:19→2:8:19", "12:15~20→2:12:15"];
+    // v5.41.0 글로 풀어 쓴 장절 — 「12장, 특히 15, 16, 19, 26, 27절」「여기 6~8절」(출 13:6 재림교주석)
+    out.worded = await js(`[...document.querySelectorAll("#reader .inline-cmt")].filter(d => d.dataset.v == "6")
+      .flatMap(d => [...d.querySelectorAll(".cw .cmt-ref")].map(a => a.textContent + "→" + a.dataset.b + ":" + a.dataset.c + ":" + a.dataset.v + (a.classList.contains("cmt-ref-quiet") ? "·조용" : "")))`);
+    const wantW = ["12장→2:12:1", "15→2:12:15", "16→2:12:16", "19→2:12:19", "26→2:12:26", "27→2:12:27", "6~8→2:13:6·조용"];
+    out.missingW = wantW.filter(w => !out.worded.includes(w));
+    out.quiet = await js(`(() => { const q = [...document.querySelectorAll("#reader .cmt-ref-quiet")]; const st = q[0] ? getComputedStyle(q[0]) : null;
+      return { n: q.length, deco: st && st.textDecorationLine, sameColor: st && q[0].closest(".cw") ? st.color === getComputedStyle(q[0].closest(".cw")).color : null }; })()`);
     out.missing = want.filter(w => !out.bare.includes(w));
     // ③-1 원래 있던 링크(신 5:6)를 눌러 간다 — 절이 맨 위에 오는가
     const c0 = await js(`(() => { const a = [...document.querySelectorAll("#reader .cmt-ref")].find(x => x.dataset.b == "5" && x.dataset.c == "5" && x.dataset.v == "6"); if (!a) return false; a.click(); return true; })()`);
@@ -47,10 +54,10 @@ module.exports = async function e2e({ app, mainWin, tj, dir }) {
                atBottom: r.scrollTop >= r.scrollHeight - r.clientHeight - 2, last: CHAP_COUNTS[1] && el && !document.querySelector('#reader .verse[data-v="52"]') };
     })()`);
     out.clicked = clicked;
-    out.each = { links: out.missing.length === 0, jumpChap: out.jump.book === 2 && out.jump.chap === 12, atTop: out.jump.off !== null && Math.abs(out.jump.off) <= 4,   // 장의 끝 절(출 12:51)도 맨 위에
+    out.each = { worded: out.missingW.length === 0, quiet: out.quiet.n > 0 && out.quiet.deco === "none" && out.quiet.sameColor === true, links: out.missing.length === 0, jumpChap: out.jump.book === 2 && out.jump.chap === 12, atTop: out.jump.off !== null && Math.abs(out.jump.off) <= 4,   // 장의 끝 절(출 12:51)도 맨 위에
 
                  oldLinkAtTop: out.jumpOld.book === 5 && out.jumpOld.chap === 5 && out.jumpOld.off !== null && Math.abs(out.jumpOld.off) <= 4 };
-    out.ok = out.each.links && out.each.jumpChap && out.each.atTop && out.each.oldLinkAtTop;
+    out.ok = out.each.worded && out.each.quiet && out.each.links && out.each.jumpChap && out.each.atTop && out.each.oldLinkAtTop;
   } catch (e) { out.ok = false; out.error = String(e && e.stack || e); }
   process.stdout.write(JSON.stringify(out) + "\n");
   app.exit(out.ok ? 0 : 1);
