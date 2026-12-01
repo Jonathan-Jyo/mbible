@@ -1717,11 +1717,23 @@ async function applyGoto(bookIdx, chapter, verse, opts) {
   const atTop = !!(opts && opts.atTop);
   state.bookIdx = bookIdx; state.chapter = chapter; closeGoto();
   await showChapter();
+  // 본문 사이 주석이 늦게 끼워지면 위쪽이 길어져 절이 아래로 밀렸다(v5.40.0 — 주석 링크로 간 절이 맨 위에 오지 않음)
+  if (verse) await _inlinePending;
   if (verse) {
     const el = document.querySelector(`#reader .verse[data-v="${verse}"], #reader .pverse[data-v="${verse}"], #reader .overse[data-v="${verse}"]`);
     if (el) {
       if (atTop) {   // 해당 절을 본문창 맨 위에 정확히 위치(원어보기 sticky 바 아래 기준)
         const reader = $("#reader");
+        // 장 끝 가까운 절은 아래 내용이 모자라 맨 위까지 못 올라왔다(v5.40.0 — 출 12:51) — 모자란 만큼 끝에 빈 자리를 둔다.
+        // 장을 새로 그리면(innerHTML) 함께 사라진다
+        const want = el.getBoundingClientRect().top - _readerTopEdge();
+        const room = reader.scrollHeight - reader.clientHeight - reader.scrollTop;
+        if (want > room) {
+          const sp = document.createElement("div");
+          sp.className = "goto-spacer"; sp.setAttribute("aria-hidden", "true");
+          sp.style.height = Math.ceil(want - room + 2) + "px";
+          reader.appendChild(sp);
+        }
         reader.scrollTop += el.getBoundingClientRect().top - _readerTopEdge();
       } else el.scrollIntoView({ block: "center" });
       if (el.classList.contains("verse")) tapVerse(verse);
@@ -2709,7 +2721,14 @@ function _adaptColors(html) {
 function formatInlineCommentary(btext) { return _adaptColors(_compactBr(sanitizeCommentary(btext))); }
 function removeInlineCmt() { document.querySelectorAll(".inline-cmt").forEach(e => e.remove()); }
 let _inlineRun = 0;
-async function applyInline() {
+// 장을 그리면 본문 사이 주석은 늦게(자료를 열어) 끼워진다 — 절로 가는 쪽(applyGoto)이 이것을 기다렸다가 자리를 잡는다(v5.40.0)
+let _inlinePending = Promise.resolve();
+function applyInline() {
+  const p = _applyInlineRun();
+  _inlinePending = p.catch(() => {});
+  return p;
+}
+async function _applyInlineRun() {
   const runId = ++_inlineRun;   // 동시 호출 경쟁 방지 토큰
   removeInlineCmt();
   const sources = await activeInlineSources();
@@ -5075,6 +5094,33 @@ function _linkCmtRefs(root) {
     node.parentNode.replaceChild(frag, node);
   });
 }
+// 책 이름 없이 적힌 장절 — 「(참조 12:51)」「(20:2, 신 5:6)」「12:15~20 참조」(v5.40.0, 대표 요청)
+//   그 주석이 달린 책의 장절로 잇는다(출애굽기 주석이면 출 12:51, 레위기 주석이면 레 12:51).
+//   낱말에 순번을 매긴 **뒤에** 그 낱말 안의 장절만 링크로 감싼다 — 형광펜 낱말 순번이 바뀌지 않게.
+//   그 책에 없는 장이거나 0 으로 시작하면(「08:09」) 잇지 않는다
+const _CMT_BARE_RE = /(?<![\d:가-힣A-Za-z.])([1-9]\d{0,2})\s?:\s?([1-9]\d{0,2})(?:\s?[-~–]\s?\d{1,3})?(?![\d:])/g;
+function _linkBareCmtRefs(root, b) {
+  const maxChap = CHAP_COUNTS[b - 1] || 0;
+  if (!maxChap) return;
+  root.querySelectorAll(".cw").forEach(w => {
+    if (w.closest(".cmt-ref, .ic-src")) return;
+    const t = w.textContent;
+    _CMT_BARE_RE.lastIndex = 0;
+    if (!_CMT_BARE_RE.test(t)) return;
+    _CMT_BARE_RE.lastIndex = 0;
+    const frag = document.createDocumentFragment(); let last = 0, m, any = false;
+    while ((m = _CMT_BARE_RE.exec(t))) {
+      const c = +m[1], v = +m[2];
+      if (c > maxChap) continue;
+      if (m.index > last) frag.appendChild(document.createTextNode(t.slice(last, m.index)));
+      frag.appendChild(_cmtRefSpan(m[0], b, c, v));
+      last = m.index + m[0].length; any = true;
+    }
+    if (!any) return;
+    if (last < t.length) frag.appendChild(document.createTextNode(t.slice(last)));
+    w.textContent = ""; w.appendChild(frag);
+  });
+}
 // 낱말을 감싸고 저장된 색을 입힌다
 function _wrapCmtWords(root) {
   const hlw = _cmtHlAt(root.dataset.cmtSrc, root.dataset.b, root.dataset.c, root.dataset.v) || {};
@@ -5105,6 +5151,7 @@ function decorateCmt(el, src, b, c, v) {
   el.dataset.cmtSrc = src; el.dataset.b = b; el.dataset.c = c; el.dataset.v = v;
   _linkCmtRefs(el);
   _wrapCmtWords(el);
+  _linkBareCmtRefs(el, +b);   // 낱말 순번을 매긴 뒤에(v5.40.0)
 }
 function _cmtRoots(src, b, c, v) {
   return document.querySelectorAll(`[data-cmt-src="${CSS.escape(String(src))}"][data-b="${b}"][data-c="${c}"][data-v="${v}"]`);
