@@ -232,7 +232,7 @@ app.whenReady().then(() => {
   if (E2E) mainWin.webContents.once("did-finish-load", () => {
     // 설치본에는 test/ 가 없다 — 꺼지지 말고 까닭을 알리고 끝낸다(최종 검토 M-6)
     let run;
-    try { run = require("./test/e2e-" + ({ rereg: "rereg", backup: "backup", restorefile: "restorefile", window: "window", cmthl: "cmthl", engine: "engine" }[process.env.DESKTOP_E2E_CASE] || "listen") + ".js"); }
+    try { run = require("./test/e2e-" + ({ rereg: "rereg", backup: "backup", restorefile: "restorefile", window: "window", cmthl: "cmthl", engine: "engine", cmtref: "cmtref" }[process.env.DESKTOP_E2E_CASE] || "listen") + ".js"); }
     catch (e) { process.stdout.write(JSON.stringify({ ok: false, error: "이 판에는 실물 시험이 들어 있지 않습니다(개발 실행에서 돌리세요)" }) + "\n"); return app.exit(1); }
     run({ app, mainWin, engineWin, getEngine: () => engineWin, tj, dir: process.env.DESKTOP_E2E_TJ });
   });
