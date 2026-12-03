@@ -112,26 +112,51 @@ const Tojesus = (() => {
 
   // 매일찬양에 tj(tojesus/praise 그 자리)로 담은 곡 중 원본이 없어진 것을 세고 🚫 를 맞춘다(v5.30.0).
   // 다시 넣은 곡은 🚫 를 거둔다. 훑기가 잘렸으면(sc.cut) 부르지 않는다 — 멀쩡한 곡을 🚫 로 만들지 않게
-  //   (v5.42.0) 돌려주는 것: { gone(수), goneIds, twinIds } — twinIds 는 원본이 없는데 같은 제목의 들을 수 있는 곡이
-  //   따로 있는 것(다른 기기 백업을 합치며 생긴 🚫 두 벌, 대표 피드백 2). 경로는 대소문자를 가리지 않는다
+  //   경로는 대소문자를 가리지 않는다(v5.42.0). 돌려줌: 원본이 없어진 tj 곡 수
   function praiseGone(have) {
-    const out = { gone: 0, goneIds: [], twinIds: [] };
-    if (typeof PraiseStore === "undefined") return out;
-    let changed = false;
+    if (typeof PraiseStore === "undefined") return 0;
+    let gone = 0, changed = false;
     const arr = PraiseStore.items().map(it => {
       const s = PraiseStore.srcOf(it);
       if (s.at !== "tj") return it;
       const real = have.has(pathKey(s.path));
-      if (!real) { out.gone++; out.goneIds.push(it.id); }
+      if (!real) gone++;
       if (!!it.hasAudio === real) return it;
       changed = true;
       return Object.assign({}, it, { hasAudio: real });
     });
     if (changed) PraiseStore.saveItems(arr);
+    return gone;
+  }
+
+  // 앱 안(app)·고른 폴더(link) 곡의 🚫 도 이 기기에 맞춘다(v5.42.1, 대표 피드백 — 태블릿2).
+  //   다른 기기 백업에서 온 곡은 음원(mp3)이 백업에 없거나, 그 기기에서 고른 폴더를 가리켜 이 기기에는 없다.
+  //   5.42.0 은 tj 곡만 보아 이런 🚫 가 목록에 남았다. 확인하지 못하면(null·모름) 표시를 그대로 둔다
+  async function syncOtherPraise() {
+    try { if (typeof PraiseAudio !== "undefined" && PraiseAudio.reconcile) await PraiseAudio.reconcile(); }
+    catch (e) { console.warn("[재등록] 앱 안 찬양 음원을 확인하지 못했습니다", e); }
+    try { if (typeof PraiseSrc !== "undefined" && PraiseSrc.check) await PraiseSrc.check(); }
+    catch (e) { console.warn("[재등록] 고른 폴더의 찬양 원본을 확인하지 못했습니다", e); }
+  }
+
+  // 들을 수 없는 곡(🚫 — 음원 없음, 유튜브 링크도 없음)을 고른다(v5.42.1)
+  //   twinIds: 같은 제목의 들을 수 있는 곡이 따로 있는 것(다른 기기 백업을 합치며 생긴 두 벌)
+  //   goneIds: 그 밖의 들을 수 없는 곡 — tj 곡은 이 기기 praise 칸에 곡이 있을 때만(tjSure).
+  //            칸이 비었으면 SD카드가 빠졌을 수 있다 — 그때 tj 곡을 지우면 안 된다
+  //   gone: 🚫 곡 수(보고용)
+  function deadPraise(tjSure) {
+    const out = { gone: 0, goneIds: [], twinIds: [] };
+    if (typeof PraiseStore === "undefined") return out;
+    const arr = PraiseStore.items();
     const titleKey = (it) => String(it.title || "").normalize("NFC").trim().toLowerCase();
-    const playable = new Set(arr.filter(it => it.hasAudio || PraiseStore.srcOf(it).at === "link").map(titleKey));
-    const goneSet = new Set(out.goneIds);
-    out.twinIds = arr.filter(it => goneSet.has(it.id) && titleKey(it) && playable.has(titleKey(it))).map(it => it.id);
+    const hasYt = (it) => !!(PraiseStore.youtubeId && PraiseStore.youtubeId(it.youtube));
+    const dead = arr.filter(it => !it.hasAudio && !hasYt(it));
+    const playable = new Set(arr.filter(it => it.hasAudio).map(titleKey));
+    out.gone = dead.length;
+    dead.forEach(it => {
+      if (titleKey(it) && playable.has(titleKey(it))) out.twinIds.push(it.id);
+      else if (PraiseStore.srcOf(it).at !== "tj" || tjSure) out.goneIds.push(it.id);
+    });
     return out;
   }
 
@@ -239,7 +264,11 @@ const Tojesus = (() => {
       fresh: praiseAudio.filter(x => !done.has(pathKey(x.path.slice("praise/".length)))).length,
       gone: 0, goneIds: [], twinIds: []
     };
-    if (!sc.cut) Object.assign(rep.praise, praiseGone(new Set(praiseAudio.map(x => pathKey(x.path.slice("praise/".length))))));
+    if (!sc.cut) {
+      praiseGone(new Set(praiseAudio.map(x => pathKey(x.path.slice("praise/".length)))));
+      await syncOtherPraise();
+      Object.assign(rep.praise, deadPraise(praiseAudio.length > 0));
+    }
     // ④ 오디오 — 지금은 세어 두기만(재생 화면은 다음 단계)
     for (const k of ["audiobible", "audioegw", "audiosermon"]) {
       const a = by[k].filter(x => isAudio(x.path));
@@ -447,15 +476,16 @@ const TojesusUI = (() => {
     if (typeof PraiseStore === "undefined" || !r.praise) return;
     const twins = r.praise.twinIds || [];
     const twinSet = new Set(twins);
-    const rest = r.praise.total ? (r.praise.goneIds || []).filter(id => !twinSet.has(id)) : [];
+    const rest = (r.praise.goneIds || []).filter(id => !twinSet.has(id));
     const drop = (ids) => PraiseStore.removeMany(ids);
     if (twins.length && confirm(`같은 제목의 들을 수 있는 곡이 따로 있는데 원본이 없는(🚫) 줄이 ${twins.length}개 있습니다.\n` +
         "다른 기기의 백업을 합치며 두 번 들어온 것입니다.\n\n🚫 줄을 목록에서 뺄까요? (즐겨찾기·음원 파일은 건드리지 않습니다)")) {
       drop(twins);
       say(`🚫 두 벌 ${twins.length}줄을 뺐습니다`);
     }
-    if (rest.length && confirm(`이 기기의 tojesus/praise 에 없는 곡이 ${rest.length}곡 매일찬양 목록에 있습니다(🚫).\n` +
-        "다른 기기에서 담은 곡일 수 있습니다.\n\n목록에서 뺄까요? [취소]를 누르면 🚫 표시로 그대로 둡니다.")) {
+    if (rest.length && confirm(`이 기기에서 들을 수 없는 곡(🚫)이 ${rest.length}곡 매일찬양 목록에 있습니다.\n` +
+        "음원이 이 기기에 없고 유튜브 링크도 없는 곡입니다 — 다른 기기의 백업에서 곡 정보만 넘어온 것일 수 있습니다.\n\n" +
+        "목록(음원창고)에서 뺄까요? [취소]를 누르면 🚫 표시로 그대로 둡니다.")) {
       drop(rest);
       say(`원본 없는 곡 ${rest.length}곡을 목록에서 뺐습니다`);
     }

@@ -99,7 +99,7 @@ function loadTojesus({ volumes, items, hymnLinked }) {
   let saved = items.slice();
   const PraiseStore = {
     items: () => saved.slice(), saveItems: (a) => { saved = a.slice(); },
-    srcOf: (it) => it.src || { at: "app" },
+    srcOf: (it) => it.src || { at: "app" }, youtubeId: (u) => (String(u || "").match(/youtu\.be\/([\w-]{11})/) || [])[1] || "",
     removeMany: (ids) => { const s = new Set(ids); const n = saved.length; saved = saved.filter(x => !s.has(x.id)); return n - saved.length; }
   };
   let cleared = 0;
@@ -145,4 +145,29 @@ test("재등록 — 잡힌 tojesus 가 비었으면 자료 든 다른 tojesus �
   assert.deepEqual(plain(t.calls), ["ensureDirs:/sd/Tojesus"]);     // 빈 내장 폴더에 구역 폴더를 만들지 않는다
   assert.equal(t.cleared(), 1);
   assert.equal(r.hymnCleared, true);
+});
+
+// ── 5.42.1 태블릿2 — 앱 안·고른 폴더 곡의 🚫 도 빼기 · 「KR」 폴더는 한국어 ──
+test("재등록 — 음원 없는 앱 안 곡도 뺄 후보(유튜브 곡은 남김), tj 곡은 praise 칸이 비었으면 후보 아님", async () => {
+  const items = [
+    { id: "app1", title: "하루를 마치는 고요한 기도 찬송가", hasAudio: false, src: { at: "app" } },
+    { id: "yt1", title: "유튜브 곡", hasAudio: false, youtube: "https://youtu.be/abcdefghijk", src: { at: "app" } },
+    { id: "tj1", title: "옛 tj 곡", hasAudio: true, src: { at: "tj", path: "옛앨범/곡.mp3" } },
+    { id: "ok1", title: "맑은 안식일 오후", hasAudio: true, src: { at: "app" } }
+  ];
+  const t = loadTojesus({ volumes: [{ path: "/sd/tojesus", files: [{ path: "bethlehem/x.bdb" }] }], items, hymnLinked: false });
+  const r = await t.T.reregister();
+  assert.equal(r.praise.total, 0);
+  assert.deepEqual(plain(r.praise.goneIds), ["app1"]);     // tj1 은 praise 칸이 비어 묻지 않는다, yt1 은 유튜브로 들을 수 있다
+  assert.equal(r.praise.gone, 2);
+});
+
+test("TjAudio.folderLang — 언어 약자 폴더 · 옛 기본 역본 값은 실제 언어로", () => {
+  const ls = fakeStorage({ "bible-listen-bible-ver": JSON.stringify({ en: "KR" }) });
+  const ctx = { window: {}, localStorage: ls, console };
+  vm.runInNewContext(fs.readFileSync(new URL("../js/tj-audio.js", import.meta.url), "utf8") + "\n;globalThis.__A = TjAudio;", ctx);
+  const A = ctx.__A;
+  assert.deepEqual(["KR", "EN", "ID", "CN", "JP", "쉬운성경(4복음)", "NIV", "Terjemahan Baru"].map(A.folderLang),
+                   ["ko", "en", "in", "zh", "ja", "ko", "en", "in"]);
+  assert.equal(A.bibleVer("ko"), "KR");
 });
