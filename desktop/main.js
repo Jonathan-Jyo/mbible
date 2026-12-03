@@ -137,14 +137,26 @@ function rememberWindow(win) {
   win.on("close", () => { clearTimeout(t); save(); });
 }
 
+// 판 번호는 js/version.js 한 곳에서 — 묶을 때 그대로 www 에 들어간다
+const APP_VER = (() => {
+  try { return (/name:\s*"(\d+\.\d+\.\d+)"/.exec(fs.readFileSync(path.join(WWW, "js", "version.js"), "utf8")) || [])[1] || ""; }
+  catch (e) { return ""; }
+})();
+function winTitle(page) {
+  const base = page && page !== "항상예수께로" ? `항상예수께로 · ${page}` : "항상예수께로";
+  return APP_VER ? `${base} v${APP_VER}` : base;
+}
+
 function createMain() {
   const saved = store.get(WIN_KEY);
   const b = initialBounds(saved, workAreas());   // 처음엔 세로로 긴 창, 그 뒤로는 지난번 그대로
   mainWin = new BrowserWindow({
     x: b.x, y: b.y, width: b.width, height: b.height, minWidth: MIN_W, minHeight: MIN_H, show: !SMOKE && !E2E,
-    title: "항상예수께로", backgroundColor: "#ffffff",
+    title: winTitle(""), backgroundColor: "#ffffff",
     webPreferences: { preload: path.join(__dirname, "preload-app.js") }
   });
+  // 창 제목에 판 번호(v5.42.1, 맥 앱 공통 규칙) — 화면 제목 뒤에 「v5.42.1」
+  mainWin.on("page-title-updated", (e, t) => { e.preventDefault(); mainWin.setTitle(winTitle(t)); });
   // 바깥 주소(유튜브·화잇 원문·메일)는 맥의 기본 브라우저로 — 앱 창으로 열면 메뉴도 뒤로 가기도 없다
   mainWin.webContents.setWindowOpenHandler(({ url }) => {
     if (linkTarget(url) === "external") shell.openExternal(url).catch(e => console.error("[desktop] 바깥 주소를 열지 못했습니다", e));

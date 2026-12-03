@@ -112,16 +112,28 @@ const TjAudio = (() => {
   //   「들은 기록 지우기」와는 따로다(그쪽은 POS_KEY·LAST_KEY 만 지운다)
   const LANG_NAME = { ko: "한국어", en: "영어", zh: "중국어", ja: "일본어", in: "인도네시아어" };
   const BIBLE_VER_KEY = "bible-listen-bible-ver";   // { ko: "개역한글", en: "NIV" }
-  /** 폴더 이름의 언어 — 한글이면 한국어, 가나면 일본어, 한자만이면 중국어, 그 밖(로마자)은 영어 */
+  /** 폴더 이름의 언어 — 한글이면 한국어, 가나면 일본어, 한자만이면 중국어, 그 밖(로마자)은 영어.
+   *  (v5.42.1) 언어 약자로 지은 폴더(「KR」「EN」「ID」「CN」「JP」 — 말씀듣기 화잇 폴더와 같은 약속)는 그 언어로.
+   *  예전에는 「KR」을 로마자라 영어로 보아, 성경읽기 👂 가 한국어 오디오를 못 찾고 EN 으로 틀자고 물었다(태블릿2 피드백) */
+  const LANG_CODE = { kr: "ko", ko: "ko", kor: "ko", korean: "ko", en: "en", eng: "en", english: "en",
+                      id: "in", ind: "in", indo: "in", cn: "zh", zh: "zh", chn: "zh", chinese: "zh",
+                      jp: "ja", ja: "ja", jpn: "ja", japanese: "ja" };
   function folderLang(name) {
     const n = String(name || "");
+    const code = n.toLowerCase().split(/[^a-z]+/).filter(Boolean).find(t => LANG_CODE[t]);
+    if (code && !/[가-힣\u3040-\u30ff\u4e00-\u9fff]/.test(n)) return LANG_CODE[code];
     if (/[가-힣]/.test(n)) return "ko";
     if (/[\u3040-\u30ff]/.test(n)) return "ja";
     if (/[\u4e00-\u9fff]/.test(n)) return "zh";
     if (/indones|terjemahan|\btb\b/i.test(n)) return "in";
     return "en";
   }
-  const bibleVer = (lang) => (_load(BIBLE_VER_KEY, {}) || {})[lang] || "";
+  // 예전 판이 다른 언어 칸에 적어 둔 것도 그 폴더의 실제 언어로 읽는다(v5.42.1) — 「KR」을 영어 칸에서 고른 경우
+  function bibleVer(lang) {
+    const m = _load(BIBLE_VER_KEY, {}) || {};
+    if (m[lang]) return m[lang];
+    return Object.values(m).find(v => v && folderLang(dropNum(v)) === lang) || "";
+  }
   function setBibleVer(lang, ver) {
     const m = Object.assign({}, _load(BIBLE_VER_KEY, {}) || {});
     if (ver) m[lang] = ver; else delete m[lang];

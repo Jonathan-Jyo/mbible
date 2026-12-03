@@ -46,4 +46,30 @@ for (const arch of archs) {
   const dst = path.join(OUT, name);
   fs.copyFileSync(src, dst);
   console.log(`  ${name}  ${(fs.statSync(dst).size / 1048576).toFixed(0)}MB → 산출물DMG/`);
+  if (arch === process.arch && process.platform === "darwin") installHere(arch);
+  else forgetBuilt(arch);
+}
+
+// (함수로 둔다 — 위의 빌드 고리가 이 줄보다 먼저 돈다)
+function lsreg() { return "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"; }
+function builtApp(arch) { return path.join(DESK, "dist", arch === "arm64" ? "mac-arm64" : "mac", "AlwaysToJesus.app"); }
+// 작업용 빌드는 맥이 앱으로 기억하지 않게 — 「다음으로 열기」·Spotlight 가 그것을 열지 않도록
+function forgetBuilt(arch) {
+  if (process.platform !== "darwin") return;
+  try { execFileSync(lsreg(), ["-u", builtApp(arch)]); } catch (e) { /* 등록돼 있지 않았다 */ }
+}
+
+// 이 맥에 깔린 앱을 그 자리에서 새 판으로(맥 앱 공통 규칙 — 설치된 앱은 /Applications/AlwaysToJesus.app 하나).
+//   앱 폴더를 옮기거나 지우지 않고 안을 덮어쓴다 — 독에 고정한 아이콘이 그대로 새 판을 연다.
+//   작업용 빌드(dist/…app)는 맥이 앱으로 기억하지 않게 등록을 지운다 — 열리는 앱은 하나뿐이게
+function installHere(arch) {
+  const built = builtApp(arch);
+  const target = path.join("/Applications", "AlwaysToJesus.app");
+  if (!fs.existsSync(built)) { console.warn(`  (설치 건너뜀 — 만든 앱이 없습니다: ${built})`); return; }
+  try { execFileSync("pkill", ["-x", "AlwaysToJesus"]); console.log("  켜져 있던 앱을 껐습니다"); } catch (e) { /* 꺼져 있었다 */ }
+  fs.mkdirSync(target, { recursive: true });
+  run("rsync", ["-a", "--delete", built + "/", target + "/"], ROOT);
+  try { execFileSync(lsreg(), ["-f", target]); } catch (e) { console.warn("  (앱 등록 정보를 고치지 못했습니다)", e.message); }
+  forgetBuilt(arch);
+  console.log(`  설치: ${target} ← ${version}`);
 }
