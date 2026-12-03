@@ -162,13 +162,21 @@ public class TojesusFolderPlugin extends Plugin {
         call.resolve(new JSObject().put("granted", TojesusLink.allFiles(getContext())));
     }
 
-    /** 저장소 뿌리마다 tojesus 를 찾는다 — 내장 먼저. 찾으면 자동 연결로 기억한다 */
+    /** 저장소 뿌리마다 tojesus 를 찾는다 — 파일이 든 것을 먼저, 없으면 내장 먼저. 찾으면 자동 연결로 기억한다.
+     *  (v5.42.0) 예전에는 처음 찾은 것(내장)을 썼다 — 재등록이 만든 빈 구역 폴더만 있는 내장 tojesus 를 잡고
+     *  자료가 든 SD카드의 Tojesus 를 못 보던 것(2026-12-03 태블릿 피드백 3·4) */
     @PluginMethod
     public void findDefault(PluginCall call) {
         if (!TojesusLink.allFiles(getContext())) { call.reject("모든 파일 접근 허락이 없습니다", "NO_ACCESS"); return; }
         List<File> vols = TojesusLink.volumeRoots(getContext());
-        File found = null;
-        for (File v : vols) { found = TojesusLink.findIn(v); if (found != null) break; }
+        File found = null, empty = null;
+        for (File v : vols) {
+            File f = TojesusLink.findIn(v);
+            if (f == null) continue;
+            if (TojesusLink.hasFiles(f, 3)) { found = f; break; }
+            if (empty == null) empty = f;
+        }
+        if (found == null) found = empty;
         if (found == null && call.getBoolean("create", false) && !vols.isEmpty()) {
             File made = new File(vols.get(0), ROOT_NAME);
             if (made.mkdirs() || made.isDirectory()) found = made;

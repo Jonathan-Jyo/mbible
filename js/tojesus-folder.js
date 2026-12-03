@@ -28,7 +28,9 @@ const Tojesus = (() => {
   const available = () => !!plugin();
   const status = async () => (plugin() ? plugin().status() : { linked: false });
   function summary() { try { return JSON.parse(localStorage.getItem(SUMMARY_KEY) || "null"); } catch (e) { return null; } }
-  function praiseDone() { try { return new Set(JSON.parse(localStorage.getItem(PRAISE_DONE_KEY) || "[]")); } catch (e) { return new Set(); } }
+  // 경로를 견줄 때는 대소문자·자모 꼴을 가리지 않는다(v5.42.0, 대표 피드백 4) — 「Praise/앨범」과 「praise/앨범」은 같은 자리
+  const pathKey = (p) => String(p || "").normalize("NFC").toLowerCase();
+  function praiseDone() { try { return new Set(JSON.parse(localStorage.getItem(PRAISE_DONE_KEY) || "[]").map(pathKey)); } catch (e) { return new Set(); } }
 
   // 연결이 없거나 끊겼으면 — 먼저 「모든 파일 접근」으로 알아서 찾고(기본), 안 되면 폴더를 고르게 한다 (설계 11항)
   async function ensureLinked() {
@@ -110,38 +112,56 @@ const Tojesus = (() => {
 
   // 매일찬양에 tj(tojesus/praise 그 자리)로 담은 곡 중 원본이 없어진 것을 세고 🚫 를 맞춘다(v5.30.0).
   // 다시 넣은 곡은 🚫 를 거둔다. 훑기가 잘렸으면(sc.cut) 부르지 않는다 — 멀쩡한 곡을 🚫 로 만들지 않게
+  //   (v5.42.0) 돌려주는 것: { gone(수), goneIds, twinIds } — twinIds 는 원본이 없는데 같은 제목의 들을 수 있는 곡이
+  //   따로 있는 것(다른 기기 백업을 합치며 생긴 🚫 두 벌, 대표 피드백 2). 경로는 대소문자를 가리지 않는다
   function praiseGone(have) {
-    if (typeof PraiseStore === "undefined") return 0;
-    let gone = 0, changed = false;
+    const out = { gone: 0, goneIds: [], twinIds: [] };
+    if (typeof PraiseStore === "undefined") return out;
+    let changed = false;
     const arr = PraiseStore.items().map(it => {
       const s = PraiseStore.srcOf(it);
       if (s.at !== "tj") return it;
-      const real = have.has(s.path);
-      if (!real) gone++;
+      const real = have.has(pathKey(s.path));
+      if (!real) { out.gone++; out.goneIds.push(it.id); }
       if (!!it.hasAudio === real) return it;
       changed = true;
       return Object.assign({}, it, { hasAudio: real });
     });
     if (changed) PraiseStore.saveItems(arr);
-    return gone;
+    const titleKey = (it) => String(it.title || "").normalize("NFC").trim().toLowerCase();
+    const playable = new Set(arr.filter(it => it.hasAudio || PraiseStore.srcOf(it).at === "link").map(titleKey));
+    const goneSet = new Set(out.goneIds);
+    out.twinIds = arr.filter(it => goneSet.has(it.id) && titleKey(it) && playable.has(titleKey(it))).map(it => it.id);
+    return out;
   }
 
   // ── 재등록 ─────────────────────────────────────────────────────────
   async function reregister(say) {
     say = say || (() => {});
-    const st = await ensureLinked();
+    let st = await ensureLinked();
     if (!st) return null;
     const P = plugin();
+    say("tojesus 폴더를 훑는 중…");
+    let sc = await P.scan();
+    // 알아서 찾은 tojesus 가 비어 있으면 다른 저장소(SD카드 등)의 자료 든 tojesus 를 다시 찾는다(v5.42.0, 대표 피드백 3).
+    //   예전에는 처음 잡은 내장 tojesus 에 빈 구역 폴더만 만들고 그대로 썼다
+    const hasData = (x) => (x.files || []).some(f => f.path.includes("/"));
+    if (!hasData(sc) && st.way === "auto" && P.findDefault) {
+      const again = await P.findDefault({}).catch(() => null);
+      if (again && again.found && again.path !== st.path) {
+        const st2 = await status();
+        if (st2.ok) { st = st2; sc = await P.scan(); }
+      }
+    }
     say("구역 폴더를 맞추는 중…");
     await P.ensureDirs({ names: D().AREA_KEYS, marker: marker() });
-    say("tojesus 폴더를 훑는 중…");
-    const sc = await P.scan();
     const by = {};
     D().AREA_KEYS.forEach(k => { by[k] = []; });
     const stray = [];
     for (const f of sc.files || []) {
       const seg = f.path.split("/");
-      if (seg.length >= 2 && by[seg[0]]) by[seg[0]].push(f);
+      const area = pathKey(seg[0]);                // 「Bethlehem」「PRAISE」도 그 구역 — 대소문자를 가릴 까닭이 없다(v5.42.0)
+      if (seg.length >= 2 && by[area]) by[area].push(f);
       // 맨 위의 안내(00_읽어주세요.md 등)와 표지(tojesus.json)는 자료가 아니다 — 「구역 밖 파일」로 알리지 않는다
       else if (!(seg.length === 1 && /\.(md|txt|json)$/i.test(f.path))) stray.push(f.path);
     }
@@ -181,6 +201,10 @@ const Tojesus = (() => {
     if (!hymnAudio.length && had.ok && had.tojesus && had.uri !== st.tree && T.forget) {
       await T.forget({}).catch(() => {});   // 예전 tojesus 자리의 찬미가 칸 — 연결을 옮겼으니 놓는다
     }
+    if (!hymnAudio.length && !had.ok && typeof HymnFolder !== "undefined" && HymnFolder.isLinked()) {
+      HymnFolder.clear();          // 이 기기에 없는 음원 목록 — 다른 기기 백업에서 따라온 것(v5.42.0, 대표 피드백 2·3)
+      rep.hymnCleared = true;
+    }
     if (takeOver) {
       say("찬미가 음원 폴더를 연결하는 중…");
       try {
@@ -212,9 +236,10 @@ const Tojesus = (() => {
     rep.praise = {
       total: praiseAudio.length,
       albums: new Set(praiseAudio.map(x => x.path.split("/")[1])).size,
-      fresh: praiseAudio.filter(x => !done.has(x.path.slice("praise/".length))).length,
-      gone: sc.cut ? 0 : praiseGone(new Set(praiseAudio.map(x => x.path.slice("praise/".length))))
+      fresh: praiseAudio.filter(x => !done.has(pathKey(x.path.slice("praise/".length)))).length,
+      gone: 0, goneIds: [], twinIds: []
     };
+    if (!sc.cut) Object.assign(rep.praise, praiseGone(new Set(praiseAudio.map(x => pathKey(x.path.slice("praise/".length))))));
     // ④ 오디오 — 지금은 세어 두기만(재생 화면은 다음 단계)
     for (const k of ["audiobible", "audioegw", "audiosermon"]) {
       const a = by[k].filter(x => isAudio(x.path));
@@ -375,6 +400,7 @@ const TojesusUI = (() => {
     if (r.hymn && r.hymn.mr != null) bits.push(`찬미가 반주 ${r.hymn.mr} · 찬양 ${r.hymn.song}`);
     if (r.praise.fresh) bits.push(`찬양 새 곡 ${r.praise.fresh}`);
     if (r.praise.gone) bits.push(`🚫 찬양 원본 없음 ${r.praise.gone}`);
+    if (r.hymnCleared) bits.push("이 기기에 없는 찬미가 음원 목록을 비움");
     if (r.praiseParts) bits.push(`모으다 끊긴 임시 파일 ${r.praiseParts}개 치움`);
     if (r.attach) bits.push(r.attach.noAccess ? "옛 첨부 폴더(문서/항상예수께로)는 「모든 파일 접근」이 없어 못 옮김"
       : `옛 첨부 ${r.attach.moved + r.attach.same}건 → attach${r.attach.failed ? `(못 옮김 ${r.attach.failed})` : ""}`);
@@ -398,6 +424,7 @@ const TojesusUI = (() => {
       if (r.stray.length) notes.push(`구역 폴더 밖에 있는 파일 ${r.stray.length}개 — 읽지 않았습니다:\n` + r.stray.slice(0, 5).map(x => "· " + x).join("\n"));
       if (r.cut) notes.push("파일이 너무 많아 앞부분만 훑었습니다.");
       if (notes.length) alert(notes.join("\n\n"));
+      await askDropPraise(r);
       if (r.inbox.length && !afterZips && confirm(`받은 압축(_inbox)이 ${r.inbox.length}개 있습니다:\n\n` +
           r.inbox.map(z => `· ${z.name} ${mb(z.size)}`).join("\n") + "\n\n지금 풀어 넣을까요?")) {
         busy = false;
@@ -410,6 +437,28 @@ const TojesusUI = (() => {
     } catch (e) {
       say("재등록하지 못했습니다: " + ((e && e.message) || e));
     } finally { busy = false; renderStatus(); }
+  }
+
+  // 원본 없는 찬양을 목록에서 뺄지 묻는다(v5.42.0, 대표 피드백 2) — 음원(앱 안 사본)·기록 첨부는 그대로, 목록 줄만
+  //   ① 같은 제목의 들을 수 있는 곡이 따로 있는 🚫 줄(다른 기기 백업을 합치며 생긴 두 벌) — 늘 묻는다
+  //   ② 그 밖의 원본 없는 곡 — 이 기기 praise 칸에 곡이 있을 때만 묻는다.
+  //      칸이 비었으면 SD카드가 빠졌거나 다른 폴더를 잡은 것일 수 있다 — 그때 1511곡을 지우면 안 된다
+  async function askDropPraise(r) {
+    if (typeof PraiseStore === "undefined" || !r.praise) return;
+    const twins = r.praise.twinIds || [];
+    const twinSet = new Set(twins);
+    const rest = r.praise.total ? (r.praise.goneIds || []).filter(id => !twinSet.has(id)) : [];
+    const drop = (ids) => PraiseStore.removeMany(ids);
+    if (twins.length && confirm(`같은 제목의 들을 수 있는 곡이 따로 있는데 원본이 없는(🚫) 줄이 ${twins.length}개 있습니다.\n` +
+        "다른 기기의 백업을 합치며 두 번 들어온 것입니다.\n\n🚫 줄을 목록에서 뺄까요? (즐겨찾기·음원 파일은 건드리지 않습니다)")) {
+      drop(twins);
+      say(`🚫 두 벌 ${twins.length}줄을 뺐습니다`);
+    }
+    if (rest.length && confirm(`이 기기의 tojesus/praise 에 없는 곡이 ${rest.length}곡 매일찬양 목록에 있습니다(🚫).\n` +
+        "다른 기기에서 담은 곡일 수 있습니다.\n\n목록에서 뺄까요? [취소]를 누르면 🚫 표시로 그대로 둡니다.")) {
+      drop(rest);
+      say(`원본 없는 곡 ${rest.length}곡을 목록에서 뺐습니다`);
+    }
   }
 
   async function doZips(srcs) {

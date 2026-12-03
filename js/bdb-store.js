@@ -47,6 +47,8 @@ const BdbStore = {
   // 그래서 캐시가 끝내 저장되지 않아 성경읽기를 열 때마다 되풀이됐다(2026-11-26 기록판으로 찾음).
   // 이름은 id 에서 얻는다 — id 는 "종류:이름"(dataset-import 의 storeDb). 불러온 때는 모르므로 0
   async _rebuildMeta() {
+    // 옛 판이 자모 풀린(NFD) 이름으로 들인 자료를 먼저 NFC 한 벌로 — 같은 이름이 두 번 보이던 것(v5.42.0, js/nfc-fix.js)
+    if (window.NfcFix) { try { await window.NfcFix.dedupeBdb(this); } catch (e) { /* 못 고치면 있는 그대로 보인다 */ } }
     const db = await this.db();
     const keys = await new Promise((resolve, reject) => {
       const req = db.transaction(this.STORE).objectStore(this.STORE).getAllKeys();
