@@ -154,6 +154,19 @@ final class TojesusLink {
         return null;
     }
 
+    /** 폴더 아래(depth 단계까지)에 파일이 하나라도 있나 — 숨은 것(.으로 시작)과 표지(tojesus.json·읽어주세요)는 세지 않는다 */
+    static boolean hasFiles(File dir, int depth) {
+        File[] kids = dir.listFiles();
+        if (kids == null) return false;
+        for (File k : kids) {
+            String n = k.getName();
+            if (n.startsWith(".")) continue;
+            if (k.isFile()) { if (depth < 3 || !(n.endsWith(".json") || n.endsWith(".md") || n.endsWith(".txt"))) return true; }
+            else if (depth > 0 && hasFiles(k, depth - 1)) return true;
+        }
+        return false;
+    }
+
     /** 사람이 이름 붙인 저장소 — 내장 저장소 / SD카드 */
     static String whereOf(Context c, File root) {
         return onPrimary(root) ? "내장 저장소" : "SD카드";

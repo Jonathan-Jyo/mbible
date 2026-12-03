@@ -81,7 +81,15 @@ const BackupCore = (() => {
 
   const ALL_SCOPES = Object.keys(SCOPES);
 
+  // 그 기기에만 맞는 설정 — 백업에 담지 않고, 옛 백업에 들어 있어도 복원하지 않는다(v5.42.0, 2026-12-03 대표 피드백 2)
+  //   찬미가 음원 폴더에서 훑어 둔 목록·출처·고른 출처(그 기기의 폴더 구조), 찬양 위치 등록 이름(그 기기의 폴더)
+  //   — 다른 기기로 옮기면 없는 음원을 있다고 보여 주고, 재등록해도 그대로 남았다
+  const DEVICE_KEYS = ["bible-hymn-folder-idx2", "bible-hymn-folder-idx", "bible-hymn-folder-srcs", "bible-hymn-tree-name",
+                       "bible-hymn-src", "bible-hymn-pick", "bible-praise-link-names"];
+  const isDeviceKey = (k) => DEVICE_KEYS.includes(k);
+
   function _matches(key, scope) {
+    if (isDeviceKey(key)) return false;
     const s = SCOPES[scope]; if (!s) return false;
     if (s.keys.includes(key)) return true;
     return s.prefixes.some(p => key.startsWith(p));
@@ -348,7 +356,8 @@ const BackupCore = (() => {
     if (!metaFile) throw new Error("이 앱의 백업 파일이 아닙니다");
     const meta = JSON.parse(await metaFile.async("string"));
     const scopes = meta.scopes || ALL_SCOPES;
-    const local = meta.local || {};
+    const local = Object.assign({}, meta.local || {});
+    DEVICE_KEYS.forEach(k => { delete local[k]; });   // 옛 백업에 든 기기 전용 설정은 들이지 않는다
 
     if (mode === "overwrite") {
       // 이 백업이 책임지는 범위만 비운다 — 다른 앱 데이터는 건드리지 않는다
@@ -360,8 +369,21 @@ const BackupCore = (() => {
       doomed.forEach(k => localStorage.removeItem(k));
       Object.entries(local).forEach(([k, v]) => localStorage.setItem(k, v));
     } else {
+      // 찬양 곡은 id 가 아니라 제목으로 합친다 — 두 기기에서 따로 담은 같은 곡이 두 줄(▶ · 🚫)이 되었다(v5.42.0)
+      if (local["bible-praise-items"] != null) {
+        let cur = [], inc = [];
+        try { cur = JSON.parse(localStorage.getItem("bible-praise-items") || "[]"); inc = JSON.parse(local["bible-praise-items"]); } catch (e) { cur = null; }
+        if (Array.isArray(cur) && Array.isArray(inc)) {
+          const r = mergePraise(cur, inc);
+          localStorage.setItem("bible-praise-items", JSON.stringify(r.items));
+          delete local["bible-praise-items"];
+          for (const k of Object.keys(local)) if (k.startsWith("bible-praise-")) local[k] = _remapIds(local[k], r.idMap);
+        }
+      }
       Object.entries(local).forEach(([k, v]) => _mergeKey(k, v));
     }
+    // 다른 기기(맥 등)에서 온 자모 풀린 이름을 맞춘다(v5.42.0)
+    if (typeof NfcFix !== "undefined") { try { NfcFix.fixStorage(localStorage); } catch (e) { /* 그대로 */ } }
 
     let restored = 0;
     for (const s of scopes) {
@@ -370,6 +392,38 @@ const BackupCore = (() => {
       }
     }
     return { scopes, restored, exportedAt: meta.exportedAt, includeHeavy: !!meta.includeHeavy };
+  }
+
+  // 찬양 곡 합치기 — 제목(앞뒤 빈칸·대소문자·한글 꼴 무시)이 같으면 이 기기 곡을 남긴다(음원 자리는 이 기기 것).
+  //   즐겨찾기·외움은 어느 한쪽이라도 켜져 있으면 켠다. 돌려줌: { items, idMap: { 백업 id: 이 기기 id } }
+  const _titleKey = (t) => String(t || "").normalize("NFC").trim().toLowerCase();
+  function mergePraise(cur, inc) {
+    const items = cur.map(x => Object.assign({}, x));
+    const byId = new Map(items.map(x => [x.id, x]));
+    const byTitle = new Map();
+    items.forEach(x => { const k = _titleKey(x.title); if (k && !byTitle.has(k)) byTitle.set(k, x); });
+    const idMap = {};
+    for (const it of inc) {
+      if (!it || !it.id) continue;
+      if (byId.has(it.id)) continue;                                // 같은 기기에서 온 같은 곡
+      const hit = byTitle.get(_titleKey(it.title));
+      if (hit) {
+        idMap[it.id] = hit.id;
+        if (it.favorite) hit.favorite = true;
+        if (it.memorized) hit.memorized = true;
+        continue;
+      }
+      const copy = Object.assign({}, it);
+      items.push(copy); byId.set(copy.id, copy);
+      const k = _titleKey(copy.title); if (k) byTitle.set(k, copy);
+    }
+    return { items, idMap };
+  }
+  // 예약·들은 기록 등에 든 곡 id 를 바꾼다(글 그대로 바꿔 넣는다 — 곡 id 는 「ps-…」라 다른 글과 겹치지 않는다)
+  function _remapIds(raw, idMap) {
+    let out = String(raw);
+    for (const [from, to] of Object.entries(idMap)) out = out.split(JSON.stringify(from)).join(JSON.stringify(to));
+    return out;
   }
 
   // 합치기 규칙 — id를 가진 배열은 id 기준 합집합, 날짜별 객체는 얕은 병합
@@ -424,6 +478,6 @@ const BackupCore = (() => {
     return _zipP;
   }
 
-  return { SCOPES, ALL_SCOPES, collectLocal, create, download, shareBackup, restore, peek, describe,
+  return { SCOPES, ALL_SCOPES, collectLocal, create, download, shareBackup, restore, peek, describe, mergePraise, isDeviceKey, DEVICE_KEYS,
            dateStr, markBackedUp, lastBackupAt, daysSinceBackup, ensureJSZip };
 })();

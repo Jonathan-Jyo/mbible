@@ -222,6 +222,17 @@ const PraiseStore = (() => {
   }
 
   // ── 새벽예약 (큐) ─────────────────────────────────────────────────────
+  // 여러 곡을 목록에서 한 번에 뺀다(v5.42.0) — 음원(앱 안 사본)은 남긴다. 예약에서도 뺀다
+  function removeMany(ids) {
+    const set = new Set(ids);
+    if (!set.size) return 0;
+    const before = items();
+    saveItems(before.filter(x => !set.has(x.id)));
+    const p = _load(K_PLAN, {});
+    for (const d in p) { p[d] = p[d].filter(x => !set.has(x)); if (!p[d].length) delete p[d]; }
+    _save(K_PLAN, p);
+    return before.length - items().length;
+  }
   function plan() { return _load(K_PLAN, {}); }
   function planFor(date) { return plan()[date] || []; }
   function togglePlan(date, id) {
@@ -270,7 +281,7 @@ const PraiseStore = (() => {
            channelSongs, inChannel, toggleChannel, userTags, tagSongs,
            listSort, setListSort, sortSongs,
            catsOf, inCat, normCats, srcOf, validSrc,
-           today, tomorrow, items, saveItems, add, update, remove,
+           today, tomorrow, items, saveItems, add, update, remove, removeMany,
            youtubeId, plan, planFor, togglePlan, log, logListen };
 })();
 

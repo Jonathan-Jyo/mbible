@@ -20,6 +20,7 @@
     "test:listen": "node --test scripts/tj-audio.test.mjs",
     "test:hl": "node --test scripts/hl-keys.test.mjs",
     "test:backup": "node --test scripts/backup-describe.test.mjs",
-    "test:verse": "node --test scripts/cmt-verse-words.test.mjs"
+    "test:verse": "node --test scripts/cmt-verse-words.test.mjs",
+    "test:device": "node --test scripts/device-move.test.mjs"
   }
 }
