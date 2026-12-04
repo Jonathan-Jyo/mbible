@@ -77,7 +77,14 @@ const Hymnal = (() => {
   async function hasAny() { return (await listLyrics()).length > 0; }
 
   // ── 목록 ────────────────────────────────────────────────────────────
-  async function renderList() {
+  // 마지막으로 연 찬미가 장 — 순서대로 불러 가는 분이 다음 장을 바로 찾게 목록 가운데에 띄운다
+  const LAST_KEY = "bible-hymn-last";
+  function lastChapter() { const n = parseInt(localStorage.getItem(LAST_KEY), 10); return n > 0 ? n : 0; }
+  function saveLast(ch) { try { localStorage.setItem(LAST_KEY, String(ch)); } catch (e) {} }
+
+  // opts.center — 탭에 들어올 때만 마지막 장을 가운데로. 검색 글자를 칠 때는 옮기지 않는다
+  async function renderList(opts) {
+    const center = !!(opts && opts.center === true);
     const body = $("#hym-body"); if (!body) return;
     if (!_src) {
       const lys = await listLyrics();
@@ -103,22 +110,47 @@ const Hymnal = (() => {
           sql += ` AND (title LIKE '%${e}%' OR htext LIKE '%${e}%')`;
         }
       }
-      sql += ` ORDER BY chapter LIMIT 400`;
+      // 전에는 LIMIT 400 이라 401장부터는 목록에 없었다(찬미가는 859장). 다 보인다
+      sql += ` ORDER BY chapter`;
       const r = db.exec(sql);
       if (!r.length) { body.innerHTML = `<div class="hym-msg">검색 결과가 없습니다.</div>`; return; }
+      const last = lastChapter();
       body.innerHTML = r[0].values.map(([c, t]) =>
-        `<div class="hym-item">
+        `<div class="hym-item${c === last ? " hym-last" : ""}" data-c="${c}">
            <span class="hym-no">${c}</span><span class="hym-title">${esc(t)}</span>
            <span class="hym-acts">
              <button data-c="${c}" data-m="lyrics">가사</button>
              <button data-c="${c}" data-m="score">악보</button>
            </span>
          </div>`).join("");
-      body.querySelectorAll(".hym-acts button").forEach(b =>
-        b.addEventListener("click", () => { setSearchOpen(false); show(+b.dataset.c, b.dataset.m); }));
+      if (center && last && !q) centerOn(body, last);
     } catch (e) {
       body.innerHTML = `<div class="hym-msg">찬미가를 불러오지 못했습니다.<br><small>${esc(e.message)}</small></div>`;
     }
+  }
+
+  // 목록 단추는 한 번만 묶는다 — 859곡마다 따로 묶으면 옛 태블릿에서 무겁다
+  function bindListClicks(body) {
+    if (body._hymBound) return;
+    body._hymBound = true;
+    body.addEventListener("click", e => {
+      const b = e.target.closest && e.target.closest(".hym-acts button");
+      if (!b) return;
+      setSearchOpen(false);
+      show(+b.dataset.c, b.dataset.m);
+    });
+  }
+
+  // 화면 전체가 한 덩이로 스크롤된다(praise-app setTab 의 window.scrollTo) — 그 장을 화면 가운데로
+  function centerOn(body, ch) {
+    const row = body.querySelector(`.hym-item[data-c="${ch}"]`);
+    if (!row) return;
+    const go = () => {
+      const r = row.getBoundingClientRect();
+      const y = window.pageYOffset + r.top - (window.innerHeight - r.height) / 2;
+      window.scrollTo(0, Math.max(0, y));
+    };
+    requestAnimationFrame(go);
   }
 
   async function maxChapter() {
@@ -134,6 +166,7 @@ const Hymnal = (() => {
   // ── 곡 보기 (가사 / 악보) — 전체 화면 ────────────────────────────────
   async function show(chapter, mode) {
     _cur = chapter;
+    saveLast(chapter);
     _mode = mode || _mode || "lyrics";
     const isScore = _mode === "score";
     const ov = $("#hymnal-detail"); if (!ov) return;
@@ -192,7 +225,17 @@ const Hymnal = (() => {
     }
   }
 
+  // 곡을 닫으면 목록의 표시도 방금 본 장으로 옮긴다(목록은 다시 그리지 않는다)
+  function markLast() {
+    const body = $("#hym-body"); if (!body) return;
+    const last = lastChapter();
+    body.querySelectorAll(".hym-item.hym-last").forEach(el => el.classList.remove("hym-last"));
+    const row = last && body.querySelector(`.hym-item[data-c="${last}"]`);
+    if (row) row.classList.add("hym-last");
+  }
+
   function close() {
+    markLast();
     unlockOrientation();
     stopPlayer();
     closeSourceSheet();
@@ -918,14 +961,15 @@ const Hymnal = (() => {
   }
   function clearSearch() {
     const i = $("#hym-search");
-    if (i && i.value) { i.value = ""; renderList(); }
+    if (i && i.value) { i.value = ""; renderList({ center: true }); }   // 검색을 닫으면 마지막 장 자리로 돌아간다
     setSearchOpen(false);
   }
 
   // ── 화면 진입 ────────────────────────────────────────────────────────
   function init() {
     const q = $("#hym-search");
-    if (q) q.addEventListener("input", renderList);
+    if (q) q.addEventListener("input", () => renderList());
+    const hb = $("#hym-body"); if (hb) bindListClicks(hb);
     const tg = $("#hym-search-btn"); if (tg) tg.addEventListener("click", () => setSearchOpen(!$("#hym-sticky").classList.contains("open")));
     const cl = $("#hym-search-x");   if (cl) cl.addEventListener("click", clearSearch);
     const x = $("#hymd-close");      if (x) x.addEventListener("click", close);

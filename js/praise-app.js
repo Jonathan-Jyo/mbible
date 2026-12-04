@@ -224,7 +224,7 @@
     else if (tab === "lib") renderLib();
     else if (tab === "cal") renderCal();
     // 찬미가는 성경 DB 그릇을 읽어 오므로 비동기다 — render()는 기다리지 않는다
-    else if (tab === "hymnal" && typeof Hymnal !== "undefined") Hymnal.renderList();
+    else if (tab === "hymnal" && typeof Hymnal !== "undefined") Hymnal.renderList({ center: true });
   }
 
   // ── ① 오늘의 찬양 ────────────────────────────────────────────────────
