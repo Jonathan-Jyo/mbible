@@ -366,6 +366,8 @@
     .hym-item { display: flex; align-items: center; gap: 10px; padding: 10px 4px; border-bottom: 1px solid rgba(127,127,127,0.10); }
     .hym-no { flex: 0 0 auto; min-width: 2.6em; color: var(--gold); font-weight: 700; font-size: 14px; }
     .hym-title { flex: 1; min-width: 0; font-size: 15px; color: var(--text); }
+    /* 마지막으로 연 장 — 다음 장을 찾는 눈길이 머물 자리 */
+    .hym-item.hym-last { background: var(--bg2); border-radius: 8px; box-shadow: inset 3px 0 0 var(--gold); }
     .hym-acts { flex: 0 0 auto; display: flex; gap: 6px; }
     .hym-acts button { background: var(--card); border: 1px solid var(--line); color: var(--gold); border-radius: 8px; font-family: inherit; font-size: 12px; font-weight: 700; padding: 7px 12px; cursor: pointer; }
     .hym-acts button:active { background: var(--bg2); }
@@ -1039,7 +1041,7 @@
   <script src="js/bdb-store.js?v=6"></script>
   <script src="js/hymn-source.js?v=4"></script>
   <script src="js/hymn-folder.js?v=17"></script>
-  <script src="js/hymnal.js?v=13"></script>
+  <script src="js/hymnal.js?v=14"></script>
   <script src="js/tags.js?v=16"></script>
   <script src="js/card-exchange.js?v=2"></script>
   <script src="js/id3.js?v=2"></script>
@@ -1051,6 +1053,6 @@
   <script src="js/backup-core.js?v=7"></script>
   <script src="js/backup-ui.js?v=3"></script>
   <script src="js/praise-places.js?v=1"></script>
-  <script src="js/praise-app.js?v=49"></script>
+  <script src="js/praise-app.js?v=50"></script>
 </body>
 </html>
