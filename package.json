@@ -21,6 +21,7 @@
     "test:hl": "node --test scripts/hl-keys.test.mjs",
     "test:backup": "node --test scripts/backup-describe.test.mjs",
     "test:verse": "node --test scripts/cmt-verse-words.test.mjs",
-    "test:device": "node --test scripts/device-move.test.mjs"
+    "test:device": "node --test scripts/device-move.test.mjs",
+    "test:fav": "node --test scripts/favorites.test.mjs"
   }
 }
