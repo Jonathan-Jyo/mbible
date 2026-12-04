@@ -147,9 +147,25 @@
     $("#pl-mode").textContent = _mode().ico;
     $("#pl-mode").title = `듣기 방식: ${_mode().label} (눌러서 바꾸기)`;
     $("#pl-pos").textContent = `${playIdx + 1}/${playlist.length}`;
+    _renderFavBtn(it);
     _renderSeek();
     _renderSleepBtn();
     _syncRowPlayIcons();
+  }
+  // 듣고 있는 곡의 ♡ — 누르면 ❤️ 즐겨듣기 채널에 담기고 빠진다(v5.44.0)
+  function _renderFavBtn(it) {
+    const b = $("#pl-fav"); if (!b || !it) return;
+    b.textContent = it.favorite ? "♥" : "♡";
+    b.classList.toggle("on", !!it.favorite);
+    b.title = it.favorite ? "즐겨듣기에서 빼기" : "즐겨듣기에 담기";
+  }
+  function toggleFavPlaying() {
+    const id = playlist[playIdx]; if (!id) return;
+    const on = PraiseStore.toggleFav(id);
+    toast(on ? "❤️ 즐겨듣기에 담았습니다" : "즐겨듣기에서 뺐습니다");
+    _renderFavBtn(_byId(id));
+    render(); renderChannelList();
+    syncAlarms();   // 즐겨듣기 채널 알람이 울릴 곡도 바뀐다
   }
   // 목록의 ▶/⏸ 아이콘을 현재 재생 상태에 맞춘다 (전체 재렌더 없이)
   function _syncRowPlayIcons() {
@@ -633,7 +649,7 @@
 
     $("#d-lyrics").textContent = it.lyrics || "";
     $("#d-lyrics").style.display = it.lyrics ? "" : "none";
-    $("#d-fav").textContent = it.favorite ? "♥ 즐겨찾기 해제" : "♡ 즐겨찾기";
+    $("#d-fav").textContent = it.favorite ? "♥ 즐겨듣기에서 빼기" : "♡ 즐겨듣기에 담기";
     $("#d-memo").textContent = it.memorized ? "✅ 가사 외움 해제" : "☑ 가사 외웠어요";
     $("#detail-overlay").dataset.id = id;
     showSheet("detail-overlay");
@@ -882,7 +898,7 @@
     _impGroups = Object.entries(groups).map(([folder, list]) => ({
       folder, list,
       cat: _categoryFromPath(list[0].webkitRelativePath || ""),   // 폴더 이름에서 추정한 값을 기본 선택
-      ch: (PraiseStore.CHANNELS.find(c => folder.includes(c.key)) || {}).key || ""
+      ch: (PraiseStore.CHANNELS.find(c => !c.fav && folder.includes(c.key)) || {}).key || ""
     }));
     $("#imp-summary").innerHTML = `${audio.length}곡 · ${_impGroups.length}개 폴더 —
       폴더마다 <b>분류·채널</b>을 확인하고, 필요하면 <b>태그</b>를 더하세요.
@@ -894,7 +910,7 @@
         <div class="imp-folder">📁 ${esc(g.folder)} <span>${g.list.length}곡</span></div>
         <div class="imp-selects">
           <select data-impcat="${i}">${PraiseStore.CATEGORIES.map(c => `<option${c === g.cat ? " selected" : ""}>${c}</option>`).join("")}</select>
-          <select data-impch="${i}"><option value="">채널 없음</option>${PraiseStore.CHANNELS.map(c => `<option value="${c.key}"${c.key === g.ch ? " selected" : ""}>${c.name}</option>`).join("")}</select>
+          <select data-impch="${i}"><option value="">채널 없음</option>${PraiseStore.CHANNELS.filter(c => !c.fav).map(c => `<option value="${c.key}"${c.key === g.ch ? " selected" : ""}>${c.name}</option>`).join("")}</select>
         </div>
         <input class="imp-tags" data-imptag="${i}" placeholder="🏷 태그 (쉼표로 나눠 적기 · 비워도 됩니다)">
       </div>`).join("");
@@ -1242,7 +1258,8 @@
   }
   function toggleFav() {
     const id = $("#detail-overlay").dataset.id; const it = _byId(id);
-    PraiseStore.update(id, { favorite: !it.favorite }); openDetail(id); render();
+    if (!it) return;
+    PraiseStore.toggleFav(id); openDetail(id); render(); renderChannelList(); _renderFavBtn(_byId(playlist[playIdx])); syncAlarms();
   }
   function toggleMemorized() {
     const id = $("#detail-overlay").dataset.id; const it = _byId(id);
@@ -1768,6 +1785,7 @@
     $("#pl-prev").addEventListener("click", _prev);
     $("#pl-mode").addEventListener("click", cycleMode);
     $("#pl-sleep").addEventListener("click", cycleSleep);
+    $("#pl-fav").addEventListener("click", toggleFavPlaying);
     $("#pl-close").addEventListener("click", closePlayer);
     $("#pl-back10").addEventListener("click", () => { audio.currentTime = Math.max(0, audio.currentTime - 10); });
     $("#pl-fwd10").addEventListener("click", () => { audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + 10); });

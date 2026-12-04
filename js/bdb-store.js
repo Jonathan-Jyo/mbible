@@ -95,6 +95,26 @@ const BdbStore = {
     return src.slice().sort((a, b) => (a.savedAt || 0) - (b.savedAt || 0));
   },
 
+  // 목록 기억(localStorage)을 실제 저장소의 열쇠와 맞춘다 — 열쇠만 읽어 가볍다(v5.44.0)
+  // 저장소(IndexedDB)만 비워지고 기억이 남으면 목록에는 있는데 열면 「자료를 찾을 수 없습니다」가 된다
+  // (2026-12-04 태블릿1, 백업 복원 뒤 찬미가). 바로잡은 목록을 돌려준다
+  async verify() {
+    if (this.mini()) return [];
+    const db = await this.db();
+    const keys = await new Promise((resolve, reject) => {
+      const req = db.transaction(this.STORE).objectStore(this.STORE).getAllKeys();
+      req.onsuccess = e => resolve((e.target.result || []).map(String));
+      req.onerror = e => reject(e.target.error);
+    });
+    const have = new Set(keys);
+    const cur = this._loadMeta() || [];
+    const kept = cur.filter(x => have.has(x.id));
+    const known = new Set(kept.map(x => x.id));
+    const added = keys.filter(id => !known.has(id)).map(id => ({ id, name: this.nameOf(id), savedAt: 0 }));
+    if (added.length || kept.length !== cur.length || !this._loadMeta()) this._saveMeta(kept.concat(added));
+    return this._meta.slice().sort((a, b) => (a.savedAt || 0) - (b.savedAt || 0));
+  },
+
   // 바이트를 로드하지 않고 존재 여부만 (getKey)
   async has(id) {
     if (this.mini()) return false;

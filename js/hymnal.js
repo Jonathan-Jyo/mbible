@@ -82,14 +82,48 @@ const Hymnal = (() => {
   function lastChapter() { const n = parseInt(localStorage.getItem(LAST_KEY), 10); return n > 0 ? n : 0; }
   function saveLast(ch) { try { localStorage.setItem(LAST_KEY, String(ch)); } catch (e) {} }
 
+  // ── ★ 즐겨부르기 (v5.44.0) — { 장: 담은 때 } · 보기 순서는 담은 순서 / 가나다순 ──────────
+  const FAV_KEY = "bible-hymn-favs", FAV_SORT_KEY = "bible-hymn-fav-sort";
+  function favs() { try { const o = JSON.parse(localStorage.getItem(FAV_KEY) || "{}"); return o && typeof o === "object" && !Array.isArray(o) ? o : {}; } catch (e) { return {}; } }
+  const isFav = (ch) => favs()[ch] != null;
+  function toggleFav(ch) {
+    const o = Object.assign({}, favs());
+    const on = o[ch] == null;
+    if (on) o[ch] = Date.now(); else delete o[ch];
+    try { localStorage.setItem(FAV_KEY, JSON.stringify(o)); } catch (e) {}
+    toast(on ? `★ ${ch}장을 즐겨부르기에 담았습니다` : `${ch}장을 즐겨부르기에서 뺐습니다`);
+    return on;
+  }
+  function favSort() { return localStorage.getItem(FAV_SORT_KEY) === "name" ? "name" : "added"; }
+  let _favView = false;
+  const _koCollator = new Intl.Collator("ko", { numeric: true, sensitivity: "base" });
+  function favBtnHtml(c) { const on = isFav(c); return `<button class="hym-star${on ? " on" : ""}" data-fav="${c}" title="${on ? "즐겨부르기에서 빼기" : "즐겨부르기에 담기"}">${on ? "★" : "☆"}</button>`; }
+
+  // 가사 자료 고르기 — 목록 기억에만 있고 실제로는 없는 것은 건너뛰고 기억도 바로잡는다(v5.44.0, 태블릿1 복원 뒤)
+  let _srcMissing = false;
+  async function pickSource() {
+    _srcMissing = false;
+    for (const x of await listLyrics()) { try { if (await BdbStore.has(x.id)) return x.id; } catch (e) {} _srcMissing = true; }
+    if (_srcMissing) { try { await BdbStore.verify(); } catch (e) {} }
+    return null;
+  }
+  const MISSING_MSG = `<div class="hym-msg">
+      찬미가 가사 자료가 이 기기 앱 안에 없습니다.<br>
+      <small>목록에는 남아 있었지만 앱 안 저장소가 비어 있었습니다(백업 복원·저장 공간 정리 뒤에 생길 수 있습니다).</small><br><br>
+      tojesus/<b>Bethlehem</b> 폴더에 <code>찬미가.hdb</code>(가사)·<code>.cmp</code>(악보)가 있으면<br>
+      <b>첫화면 ⚙ 설정 › 파일관리 › 🔄 재등록</b>을 한 번 누르면 다시 들어옵니다.
+    </div>`;
+
   // opts.center — 탭에 들어올 때만 마지막 장을 가운데로. 검색 글자를 칠 때는 옮기지 않는다
   async function renderList(opts) {
     const center = !!(opts && opts.center === true);
     const body = $("#hym-body"); if (!body) return;
+    syncFavBar();
+    if (_src && center) { try { if (!(await BdbStore.has(_src))) { delete _dbs[_src]; _src = null; } } catch (e) {} }
     if (!_src) {
-      const lys = await listLyrics();
-      if (!lys.length) {
-        body.innerHTML = `<div class="hym-msg">
+      _src = await pickSource();
+      if (!_src) {
+        body.innerHTML = _srcMissing ? MISSING_MSG : `<div class="hym-msg">
           아직 찬미가 자료가 없습니다.<br><br>
           <b>성경읽기 ⚙ 설정 › 성경 DB 관리</b>에서<br>
           가사(<code>.hdb</code>)와 악보(<code>.cmp</code>) 파일을 불러오면<br>
@@ -97,7 +131,6 @@ const Hymnal = (() => {
         </div>`;
         return;
       }
-      _src = lys[0].id;
     }
     const q = (($("#hym-search") || {}).value || "").trim();
     try {
@@ -113,18 +146,31 @@ const Hymnal = (() => {
       // 전에는 LIMIT 400 이라 401장부터는 목록에 없었다(찬미가는 859장). 다 보인다
       sql += ` ORDER BY chapter`;
       const r = db.exec(sql);
-      if (!r.length) { body.innerHTML = `<div class="hym-msg">검색 결과가 없습니다.</div>`; return; }
+      let rows = r.length ? r[0].values : [];
+      if (_favView) {
+        const f = favs();
+        rows = rows.filter(([c]) => f[c] != null);
+        rows.sort(favSort() === "name" ? (a, b) => _koCollator.compare(a[1] || "", b[1] || "") : (a, b) => (f[a[0]] - f[b[0]]) || (a[0] - b[0]));
+        syncFavBar(Object.keys(f).length);
+      }
+      if (!rows.length) {
+        body.innerHTML = `<div class="hym-msg">${_favView && !q ? "아직 즐겨부르기에 담은 찬미가가 없습니다.<br><small>목록이나 곡 화면의 ☆ 를 누르면 여기에 모입니다.</small>" : "검색 결과가 없습니다."}</div>`;
+        return;
+      }
       const last = lastChapter();
-      body.innerHTML = r[0].values.map(([c, t]) =>
+      body.innerHTML = rows.map(([c, t]) =>
         `<div class="hym-item${c === last ? " hym-last" : ""}" data-c="${c}">
            <span class="hym-no">${c}</span><span class="hym-title">${esc(t)}</span>
            <span class="hym-acts">
+             ${favBtnHtml(c)}
              <button data-c="${c}" data-m="lyrics">가사</button>
              <button data-c="${c}" data-m="score">악보</button>
            </span>
          </div>`).join("");
-      if (center && last && !q) centerOn(body, last);
+      if (center && last && !q && !_favView) centerOn(body, last);
     } catch (e) {
+      // 열려던 자료가 그새 없어졌으면 다른 것을 고르거나 재등록을 안내한다
+      if (!(await BdbStore.has(_src).catch(() => true))) { delete _dbs[_src]; _src = null; return renderList(opts); }
       body.innerHTML = `<div class="hym-msg">찬미가를 불러오지 못했습니다.<br><small>${esc(e.message)}</small></div>`;
     }
   }
@@ -134,6 +180,13 @@ const Hymnal = (() => {
     if (body._hymBound) return;
     body._hymBound = true;
     body.addEventListener("click", e => {
+      const st = e.target.closest && e.target.closest("[data-fav]");
+      if (st) {
+        const on = toggleFav(+st.dataset.fav);
+        if (_favView) renderList();
+        else { st.classList.toggle("on", on); st.textContent = on ? "★" : "☆"; st.title = on ? "즐겨부르기에서 빼기" : "즐겨부르기에 담기"; }
+        return;
+      }
       const b = e.target.closest && e.target.closest(".hym-acts button");
       if (!b) return;
       setSearchOpen(false);
@@ -178,6 +231,7 @@ const Hymnal = (() => {
       if (!r.length) { body.innerHTML = `<div class="hym-msg">곡을 찾을 수 없습니다.</div>`; return; }
       const [title, htext] = r[0].values[0];
       $("#hymd-title").textContent = `${chapter}. ${title}`;
+      syncDetailStar(chapter);
       const maxC = await maxChapter();
       // 머리줄 한 줄에 다 담는다 — 악보를 보러 온 화면이라 본문 위 자리를 아낀다
       ov.classList.toggle("is-score", isScore);
@@ -225,6 +279,25 @@ const Hymnal = (() => {
     }
   }
 
+  function syncDetailStar(ch) {
+    const b = $("#hymd-fav"); if (!b) return;
+    const on = isFav(ch);
+    b.textContent = on ? "★" : "☆"; b.classList.toggle("on", on);
+    b.title = on ? "즐겨부르기에서 빼기" : "즐겨부르기에 담기";
+  }
+  // 목록 머리줄 — 평소 「찬미가」, ★ 를 누르면 「★ 즐겨부르기 N곡」과 순서 고르기
+  function syncFavBar(n) {
+    const sticky = $("#hym-sticky"); if (!sticky) return;
+    sticky.classList.toggle("fav", _favView);
+    const t = $("#hym-bar-title");
+    // 좁은 폰에서는 「즐겨부르기」 낱말을 숨겨 「★ 4곡」으로 한 줄에 둔다(CSS .fv-word)
+    if (t) t.innerHTML = _favView ? `★ <span class="fv-word">즐겨부르기</span>${n != null ? " " + n + "곡" : ""}` : "찬미가";
+    const fb = $("#hym-favview-btn");
+    if (fb) { fb.classList.toggle("on", _favView); fb.textContent = _favView ? "★" : "☆"; fb.title = _favView ? "전체 목록으로" : "즐겨부르기만 보기"; }
+    document.querySelectorAll("#hym-fav-sort [data-sort]").forEach(b => b.classList.toggle("on", b.dataset.sort === favSort()));
+  }
+  function setFavView(on) { _favView = !!on; window.scrollTo(0, 0); renderList({ center: !on }); }
+
   // 곡을 닫으면 목록의 표시도 방금 본 장으로 옮긴다(목록은 다시 그리지 않는다)
   function markLast() {
     const body = $("#hym-body"); if (!body) return;
@@ -236,6 +309,8 @@ const Hymnal = (() => {
 
   function close() {
     markLast();
+    if (_favView) renderList();
+    else document.querySelectorAll("#hym-body [data-fav]").forEach(b => { const on = isFav(+b.dataset.fav); b.classList.toggle("on", on); b.textContent = on ? "★" : "☆"; });
     unlockOrientation();
     stopPlayer();
     closeSourceSheet();
@@ -976,6 +1051,12 @@ const Hymnal = (() => {
     const p = $("#hymd-prev");       if (p) p.addEventListener("click", () => step(-1));
     const n = $("#hymd-next");       if (n) n.addEventListener("click", () => step(1));
     const m = $("#hymd-mode");       if (m) m.addEventListener("click", toggleMode);
+    const hf = $("#hymd-fav");       if (hf) hf.addEventListener("click", () => { toggleFav(_cur); syncDetailStar(_cur); });
+    const fv = $("#hym-favview-btn"); if (fv) fv.addEventListener("click", () => setFavView(!_favView));
+    document.querySelectorAll("#hym-fav-sort [data-sort]").forEach(b => b.addEventListener("click", () => {
+      try { localStorage.setItem(FAV_SORT_KEY, b.dataset.sort); } catch (e) {}
+      renderList();
+    }));
     const ov = $("#hymnal-detail");
     if (ov) ov.addEventListener("click", e => { if (e.target === ov) close(); });
     const sx = $("#hymsrc-close"); if (sx) sx.addEventListener("click", closeSourceSheet);

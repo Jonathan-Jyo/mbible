@@ -62,7 +62,11 @@ const PraiseStore = (() => {
   // ── 채널: 태그로 모으는 재생 묶음 (간이 뮤직플레이어) ──────────────────
   //  · 곡의 태그에 채널 키워드가 있으면 그 채널에 속한다
   //  · 폴더째 담기 때 폴더 이름(예: "기도찬양")도 자동으로 태그가 된다
+  //  · ❤️ 즐겨듣기(v5.44.0)는 태그가 아니라 곡의 favorite(♥)로 모은다 — 들으며 ♡ 한 번이면 담긴다.
+  //    담은 때는 favAt. 「담은 순서」는 이 채널에서는 ♥ 를 누른 순서다
+  const FAV_KEY = "♥";
   const BASE_CHANNELS = [
+    { key: FAV_KEY, name: "❤️ 즐겨듣기", fav: true },
     { key: "새벽", name: "🌅 새벽찬양" },
     { key: "기도", name: "🙏 기도찬양" },
     { key: "밝은", name: "☀️ 밝은찬양" },
@@ -73,14 +77,31 @@ const PraiseStore = (() => {
   function allChannels() { return [...BASE_CHANNELS, ...custom().chans]; }
   // 채널에 속한 곡 (태그 일치, 천연계는 '자연의소리' 분류도 포함)
   function channelSongs(chKey) {
+    if (chKey === FAV_KEY) return favSongs();
     const ch = allChannels().find(c => c.key === chKey);
     return items().filter(x =>
       (x.tags || []).some(t => t.includes(chKey)) ||
       (ch && ch.extraCat && inCat(x, ch.extraCat)));
   }
-  const inChannel = (item, chKey) => (item.tags || []).some(t => t.includes(chKey));
+  const inChannel = (item, chKey) => chKey === FAV_KEY ? !!item.favorite : (item.tags || []).some(t => t.includes(chKey));
+  // 즐겨듣기 곡 — ♥ 를 누른 순서(favAt). 예전에 ♥ 한 곡은 favAt 이 없어 맨 앞에 목록 순서대로
+  function favSongs() {
+    return items().map((x, i) => [x, i]).filter(([x]) => x.favorite)
+      .sort((a, b) => ((a[0].favAt || 0) - (b[0].favAt || 0)) || (a[1] - b[1])).map(([x]) => x);
+  }
+  // ♥ 켜고 끄기 — 켤 때 담은 때를 남긴다. 돌려줌: 켜졌으면 true
+  function toggleFav(id) {
+    const arr = items();
+    const i = arr.findIndex(x => x.id === id);
+    if (i < 0) return false;
+    const on = !arr[i].favorite;
+    arr[i] = Object.assign({}, arr[i], { favorite: on, favAt: on ? Date.now() : 0, updatedAt: Date.now() });
+    saveItems(arr);
+    return on;
+  }
   // 곡을 채널에 넣고 빼기 — 채널 소속은 태그로 표현되므로 태그를 더하고 지운다
   function toggleChannel(id, chKey) {
+    if (chKey === FAV_KEY) return toggleFav(id);
     const arr = items();
     const i = arr.findIndex(x => x.id === id);
     if (i < 0) return false;
@@ -93,7 +114,7 @@ const PraiseStore = (() => {
   }
   // 채널·분류에 쓰이지 않는 사용자 태그 모음 (태그로 듣기 카드용)
   function userTags() {
-    const chans = allChannels();
+    const chans = allChannels().filter(c => !c.fav);
     const skip = new Set(chans.map(c => c.key));
     const count = {};
     for (const it of items()) for (const t of (it.tags || [])) {
@@ -278,7 +299,7 @@ const PraiseStore = (() => {
            get CHANNELS() { return allChannels(); },
            BASE_CATEGORIES, BASE_CHANNELS, custom,
            addCategory, removeCategory, addChannel, removeChannel,
-           channelSongs, inChannel, toggleChannel, userTags, tagSongs,
+           channelSongs, inChannel, toggleChannel, userTags, tagSongs, FAV_KEY, favSongs, toggleFav,
            listSort, setListSort, sortSongs,
            catsOf, inCat, normCats, srcOf, validSrc,
            today, tomorrow, items, saveItems, add, update, remove, removeMany,

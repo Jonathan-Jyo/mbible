@@ -409,7 +409,7 @@ const BackupCore = (() => {
       const hit = byTitle.get(_titleKey(it.title));
       if (hit) {
         idMap[it.id] = hit.id;
-        if (it.favorite) hit.favorite = true;
+        if (it.favorite) { if (!hit.favorite) hit.favAt = it.favAt || 0; hit.favorite = true; }
         if (it.memorized) hit.memorized = true;
         continue;
       }
