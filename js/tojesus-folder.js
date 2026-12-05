@@ -80,7 +80,10 @@ const Tojesus = (() => {
   }
 
   // tojesus 안의 파일 하나를 조각으로 받아 File 로 — 자료를 앱 안으로 옮길 때
-  async function readAsFile(rel, mtime) {
+  // tojesus 안 파일의 주소 — 앱이 조각(Range)으로 읽어 준다(안드로이드 TojesusMedia · 맥 app:// · 말씀듣기와 같은 길)
+  const tjUrl = (rel) => "/_tojesus_/" + String(rel).split("/").map(encodeURIComponent).join("/");
+  // name — 앱 안에 들일 이름(ebooks/egw/KR/DA.wdb → ko_DA.wdb, v5.46.0). 없으면 파일 이름 그대로
+  async function readAsFile(rel, mtime, name) {
     const P = plugin();
     const o = await P.openRead({ rel });
     const parts = [];
@@ -98,7 +101,26 @@ const Tojesus = (() => {
       P.closeRead({ handle: o.handle }).catch(() => {});
       throw e;
     }
-    return new File(parts, leafOf(rel), { lastModified: mtime || 0 });
+    return new File(parts, name || leafOf(rel), { lastModified: mtime || 0 });
+  }
+
+  // 책(예언의신·참고도서)에 칠한 형광펜 — 성경읽기가 쓰는 열쇠(reader.html LS_EGWHL · LS_HLTIME)
+  //   bible-reader-egwhl { "egw:ko_DA": { 쪽: { 문단: {낱말: 색} } } } · bible-reader-hl-times { "egw|egw:ko_DA|쪽|문단": … }
+  const LS_BOOK_HL = "bible-reader-egwhl", LS_HL_TIME = "bible-reader-hl-times";
+  function bookHl() { try { return JSON.parse(localStorage.getItem(LS_BOOK_HL) || "{}") || {}; } catch (e) { return {}; } }
+  function hlCount(id) {
+    const pages = bookHl()[id] || {};
+    return Object.values(pages).reduce((a, paras) => a + Object.keys(paras || {}).length, 0);
+  }
+  function dropHl(id) {
+    const all = bookHl();
+    if (all[id]) { delete all[id]; try { localStorage.setItem(LS_BOOK_HL, JSON.stringify(all)); } catch (e) {} }
+    try {
+      const t = JSON.parse(localStorage.getItem(LS_HL_TIME) || "{}") || {};
+      let changed = false;
+      for (const k of Object.keys(t)) if (k.startsWith(`egw|${id}|`)) { delete t[k]; changed = true; }
+      if (changed) localStorage.setItem(LS_HL_TIME, JSON.stringify(t));
+    } catch (e) { /* 시각 기록은 없어도 된다 */ }
   }
 
   function marker() {
@@ -179,32 +201,45 @@ const Tojesus = (() => {
       }
     }
     say("구역 폴더를 맞추는 중…");
-    await P.ensureDirs({ names: D().AREA_KEYS, marker: marker() });
+    await P.ensureDirs({ names: D().DIR_KEYS || D().AREA_KEYS, marker: marker() });   // 옛 egwbooks 는 새로 만들지 않는다(v5.46.0)
     const by = {};
     D().AREA_KEYS.forEach(k => { by[k] = []; });
     const stray = [];
+    // 구역 폴더 밖에 둔 것(v5.47.0) — tojesus 에 다 넣기만 해도 쓰게. 자료 파일은 확장자로 알아 들이고,
+    //   압축은 받은 압축처럼 풀지 묻고(풀면 제자리로 나뉜다), 음원은 어느 구역인지 알 수 없어 알리기만 한다
+    const loose = { db: [], zip: [], audio: [] };
     for (const f of sc.files || []) {
       const seg = f.path.split("/");
       const area = pathKey(seg[0]);                // 「Bethlehem」「PRAISE」도 그 구역 — 대소문자를 가릴 까닭이 없다(v5.42.0)
-      if (seg.length >= 2 && by[area]) by[area].push(f);
-      // 맨 위의 안내(00_읽어주세요.md 등)와 표지(tojesus.json)는 자료가 아니다 — 「구역 밖 파일」로 알리지 않는다
-      else if (!(seg.length === 1 && /\.(md|txt|json)$/i.test(f.path))) stray.push(f.path);
+      if (seg.length >= 2 && by[area]) { by[area].push(f); continue; }
+      const k = D().looseKind ? D().looseKind(f.path) : (/\.(md|txt|json)$/i.test(f.path) && seg.length === 1 ? null : "other");
+      if (k && loose[k]) loose[k].push(f);
+      else if (k) stray.push(f.path);              // 맨 위 안내(00_읽어주세요.md)·표지(tojesus.json)는 말하지 않는다
     }
     const rep = { at: Date.now(), where: st.where, path: st.path, way: st.way, cut: !!sc.cut, stray,
-      db: { added: 0, same: 0, failed: [], gone: [] }, packs: 0, hymn: null, praise: {}, audio: {}, inbox: [], quota: false };
+      db: { added: 0, same: 0, failed: [], gone: [], epubs: 0, pdfs: 0, scans: [] }, packs: 0, hymn: null, praise: {}, audio: {}, inbox: [], quota: false };
 
     // ① 자료 → 앱 안으로(새것만). 날짜로 먼저 견주어 같은 것은 읽지도 않는다
     // 소형폰 판(mini)은 이 단계를 건너뛴다 — 성경·찬미가 자료를 쓰지 않고, 들일 때 파일 전체를 읽는다(v4.34.0)
-    const dbFiles = window.MINI_EDITION ? [] : [...by.bethlehem, ...by.egwbooks].filter(f => D().DB_EXT.test(f.path));
+    // 책(예언의신·참고도서)은 ebooks/ 와 옛 egwbooks/ 둘 다 읽는다. 앱 안 이름은 폴더에서 정한다(bookFileName, v5.46.0)
+    const dbFiles = (window.MINI_EDITION ? [] : [...(by.bethlehem || []), ...(by.ebooks || []), ...(by.egwbooks || []), ...loose.db].filter(f => D().DB_EXT.test(f.path)))
+      .map(f => Object.assign({}, f, { name: D().bookFileName ? D().bookFileName(f.path) : leafOf(f.path) }));
+    rep.legacyEgw = (by.egwbooks || []).filter(f => /\.wdb$/i.test(f.path)).length;
+    rep.loose = { db: window.MINI_EDITION ? 0 : loose.db.length, audio: loose.audio.map(f => f.path) };
     let i = 0;
     for (const f of dbFiles) {
       i++;
-      const leaf = leafOf(f.path);
+      const leaf = f.name;
       if (await D().isUpToDate(leaf, f.mtime)) { rep.db.same++; continue; }
       say(`자료를 들이는 중… ${i}/${dbFiles.length} — ${leaf}`);
       try {
-        const r = await D().storeDb(await readAsFile(f.path, f.mtime));
-        if (r.ok) rep.db.added++;
+        // PDF 는 통째로 읽지 않고 주소로 — pdf.js 가 글자 조각만 읽어 큰 스캔 PDF 의 그림은 건너뛴다(v5.47.0)
+        const r = /\.pdf$/i.test(leaf)
+          ? await D().storePdf({ url: tjUrl(f.path) }, leaf.replace(/\.pdf$/i, ""), f.mtime,
+              (p, n) => say(`PDF 를 읽는 중… ${i}/${dbFiles.length} — ${leaf} (${p}/${n}쪽)`))
+          : await D().storeDb(await readAsFile(f.path, f.mtime, f.name));
+        if (r.scan) { rep.db.scans.push(leaf); continue; }
+        if (r.ok) { rep.db.added++; if (/\.epub$/i.test(leaf)) rep.db.epubs++; if (/\.pdf$/i.test(leaf)) rep.db.pdfs++; }
         else if (r.older) rep.db.same++;
         else rep.db.failed.push(`${leaf} — ${r.error || "모르는 형식"}`);
       } catch (e) {
@@ -218,7 +253,10 @@ const Tojesus = (() => {
     if (!window.MINI_EDITION && !sc.cut && dbFiles.length && typeof BdbStore !== "undefined") {
       try {
         const appList = BdbStore.verify ? await BdbStore.verify() : await BdbStore.list();
-        rep.db.gone = D().goneDatasets(appList.map(x => x.id), dbFiles.map(f => f.path));
+        rep.db.gone = D().goneDatasets(appList.map(x => x.id), dbFiles.map(f => f.name));
+        // 이 기기에 없는 책에 칠한 형광펜(다른 기기의 백업에서 온 것) — 함께 지울지 묻는다(v5.46.0 대표 결정)
+        const have = new Set(appList.map(x => x.id).filter(id => !rep.db.gone.includes(id)));
+        rep.db.hlOrphans = Object.keys(bookHl()).filter(id => !have.has(id) && !rep.db.gone.includes(id));
       } catch (e) { console.warn("[재등록] 사라진 자료를 고르지 못했습니다", e); }
     }
     // ② 찬미가 — 주소록은 앱 안으로, 음원은 폴더째 연결
@@ -283,7 +321,7 @@ const Tojesus = (() => {
       rep.audio[k] = { files: a.length, groups: [...new Set(a.map(x => x.path.split("/")[1]))].sort() };
     }
     // ⑤ 받은 압축
-    rep.inbox = by._inbox.filter(x => /\.zip$/i.test(x.path)).map(x => ({ rel: x.path, name: leafOf(x.path), size: x.size }));
+    rep.inbox = by._inbox.concat(loose.zip).filter(x => /\.zip$/i.test(x.path)).map(x => ({ rel: x.path, name: leafOf(x.path), size: x.size }));
     rep.counts = Object.fromEntries(D().AREA_KEYS.map(k => [k, by[k].length]));
     try { localStorage.setItem(SUMMARY_KEY, JSON.stringify(rep)); } catch (e) { /* 요약은 다시 만들 수 있다 */ }
     return rep;
@@ -365,7 +403,7 @@ const Tojesus = (() => {
     return status();
   }
 
-  return { available, status, ensureLinked, reregister, importZips, summary, praiseDone, useAuto,
+  return { available, status, ensureLinked, reregister, importZips, summary, praiseDone, useAuto, hlCount, dropHl,
            pickZip: () => plugin().pickZip(), cancel: () => plugin() && plugin().cancelExtract(),
            relink: () => plugin().pick(), canAuto: () => !!(plugin() && plugin().requestAllFiles), PRAISE_DONE_KEY };
 })();
@@ -398,6 +436,7 @@ const TojesusUI = (() => {
       <span class="tj-name">${esc(a.label)}<small>${esc(a.key)}/</small></span>
       <span class="tj-num">${num}</span>${extra ? `<div class="tj-extra">${extra}</div>` : ""}</div>`;
     box.innerHTML = DatasetImport.AREAS.filter(a => a.key !== "_inbox").map(a => {
+      if (a.legacy && !(s && (s.counts || {})[a.key])) return "";   // 옛 자리는 책이 남아 있을 때만 보인다
       if (!s) return row(a, "—");
       const c = (s.counts || {})[a.key] || 0;
       if (a.key === "sdahymnal" && s.hymn) return row(a, s.hymn.files || c, s.hymn.mr != null ? `반주 ${s.hymn.mr}곡 · 찬양 ${s.hymn.song}곡 — 찬미가 음원 폴더로 연결됨` : "");
@@ -438,6 +477,8 @@ const TojesusUI = (() => {
     if (r.praise.fresh) bits.push(`찬양 새 곡 ${r.praise.fresh}`);
     if (r.praise.gone) bits.push(`🚫 찬양 원본 없음 ${r.praise.gone}`);
     if (r.db.gone && r.db.gone.length) bits.push(`폴더에 없는 자료 ${r.db.gone.length}`);
+    if (r.loose && r.loose.db) bits.push(`구역 폴더 밖에 둔 자료 ${r.loose.db}개도 읽음`);
+    if (r.legacyEgw) bits.push(`옛 egwbooks 폴더의 책 ${r.legacyEgw}권 — ebooks/egw/KR·EN 으로 옮겨 주세요(지금도 읽습니다)`);
     if (r.hymnCleared) bits.push("이 기기에 없는 찬미가 음원 목록을 비움");
     if (r.praiseParts) bits.push(`모으다 끊긴 임시 파일 ${r.praiseParts}개 치움`);
     if (r.attach) bits.push(r.attach.noAccess ? "옛 첨부 폴더(문서/항상예수께로)는 「모든 파일 접근」이 없어 못 옮김"
@@ -459,12 +500,23 @@ const TojesusUI = (() => {
       renderAreas();
       const notes = [];
       if (r.db.failed.length) notes.push("들이지 못한 자료:\n" + r.db.failed.slice(0, 8).map(x => "· " + x).join("\n"));
-      if (r.stray.length) notes.push(`구역 폴더 밖에 있는 파일 ${r.stray.length}개 — 읽지 않았습니다:\n` + r.stray.slice(0, 5).map(x => "· " + x).join("\n"));
+      // epub 을 참고도서로 바꿔 담은 때 — 앱 안은 글자만, 원본은 폴더에 두어야 한다(v5.47.0 대표 요청)
+      if (r.db.scans && r.db.scans.length) notes.push(`글자가 없는 PDF(스캔본) ${r.db.scans.length}권은 넣지 않았습니다 — 전용 리더기에서 읽으세요:\n` +
+        r.db.scans.slice(0, 6).map(x => "· " + x).join("\n"));
+      const conv = [r.db.epubs ? `epub ${r.db.epubs}권` : "", r.db.pdfs ? `PDF ${r.db.pdfs}권` : ""].filter(Boolean).join(" · ");
+      if (conv) notes.push(`${conv}을 참고도서로 바꿔 앱에 담았습니다.\n\n` +
+        "· 앱 안에는 글자만 담깁니다 — 그림·표·글꼴 모양은 빠집니다. 그런 책은 전용 리더기로 읽으세요.\n" +
+        "· 원본(epub·PDF)은 tojesus 안 지금 자리에 그대로 두세요. 지우면 다음 재등록 때 앱에서도 빼자고 묻습니다.\n" +
+        "· 원본이 따로 필요하면 다른 곳에도 보관해 두세요.");
+      const la = (r.loose && r.loose.audio) || [];
+      if (la.length) notes.push(`어느 구역인지 알 수 없는 음원 ${la.length}개 — 읽지 않았습니다:\n` + la.slice(0, 5).map(x => "· " + x).join("\n") +
+        "\n\n찬양이면 praise/, 설교·오디오북이면 audiosermon/, 성경 오디오면 audiobible/ 에 넣고 재등록하세요.");
+      if (r.stray.length) notes.push(`읽지 않은 파일 ${r.stray.length}개(자료·음원·압축이 아님):\n` + r.stray.slice(0, 5).map(x => "· " + x).join("\n"));
       if (r.cut) notes.push("파일이 너무 많아 앞부분만 훑었습니다.");
       if (notes.length) alert(notes.join("\n\n"));
       await askDropDb(r);
       await askDropPraise(r);
-      if (r.inbox.length && !afterZips && confirm(`받은 압축(_inbox)이 ${r.inbox.length}개 있습니다:\n\n` +
+      if (r.inbox.length && !afterZips && confirm(`풀지 않은 압축이 ${r.inbox.length}개 있습니다:\n\n` +
           r.inbox.map(z => `· ${z.name} ${mb(z.size)}`).join("\n") + "\n\n지금 풀어 넣을까요?")) {
         busy = false;
         await doZips(r.inbox);
@@ -486,19 +538,31 @@ const TojesusUI = (() => {
   //   찬양 🚫 처럼 이름을 보이고 묻는다 — tojesus 폴더의 파일은 건드리지 않는다. 뺀 자료는 그 파일을 다시 넣고 재등록하면 돌아온다
   async function askDropDb(r) {
     const gone = (r.db && r.db.gone) || [];
+    const orphans = (r.db && r.db.hlOrphans) || [];
+    if (orphans.length) {
+      const n = orphans.reduce((a, id) => a + Tojesus.hlCount(id), 0);
+      if (n && confirm(`이 기기에 없는 책에 칠한 형광펜이 ${n}곳 있습니다(다른 기기의 백업에서 온 것):\n\n` +
+          orphans.slice(0, 8).map(id => "· " + String(id).replace(/^(egw|ref):/, "")).join("\n") +
+          "\n\n지울까요? 그 책을 tojesus 에 넣고 재등록할 생각이면 [취소]를 누르세요.")) {
+        orphans.forEach(id => Tojesus.dropHl(id));
+        say(`없는 책의 형광펜 ${n}곳을 지웠습니다`);
+      }
+    }
     if (!gone.length || typeof BdbStore === "undefined") return;
     const LIST_MAX = 12;
     const names = gone.map(id => {
       const s = String(id), i = s.indexOf(":");
-      const kind = { "bdb:": "성경", "cmt:": "주석", "org:": "원어", "dct:": "사전", "hym:": "찬송 가사", "hymimg:": "찬송 악보", "egw:": "화잇" }[s.slice(0, i + 1)] || "";
+      const kind = { "bdb:": "성경", "cmt:": "주석", "org:": "원어", "dct:": "사전", "hym:": "찬송 가사", "hymimg:": "찬송 악보", "egw:": "예언의신", "ref:": "참고도서" }[s.slice(0, i + 1)] || "";
       return `· ${s.slice(i + 1)}${kind ? ` (${kind})` : ""}`;
     });
+    const hlN = gone.reduce((a, id) => a + Tojesus.hlCount(id), 0);
     if (!confirm(`tojesus 폴더에는 없고 앱 안에만 남은 자료가 ${gone.length}개 있습니다:\n\n` +
         names.slice(0, LIST_MAX).join("\n") + (gone.length > LIST_MAX ? `\n… 외 ${gone.length - LIST_MAX}개` : "") +
+        (hlN ? `\n\n이 책들에 칠한 형광펜 ${hlN}곳도 함께 지워집니다.` : "") +
         "\n\n폴더에서 지웠거나 바꾼 자료입니다. 앱에서도 뺄까요?\n(폴더의 파일은 건드리지 않습니다 — 다시 넣고 재등록하면 돌아옵니다)\n\n[취소]를 누르면 그대로 둡니다.")) return;
     let n = 0;
     for (const id of gone) {
-      try { await BdbStore.remove(id); DatasetImport.forgetMtime(id); n++; }
+      try { await BdbStore.remove(id); DatasetImport.forgetMtime(id); if (DatasetImport.forgetTitle) DatasetImport.forgetTitle(id); Tojesus.dropHl(id); n++; }
       catch (e) { console.warn("[재등록] 자료를 빼지 못했습니다", id, e); }
     }
     say(`폴더에 없는 자료 ${n}개를 앱에서 뺐습니다`);
@@ -593,7 +657,10 @@ const TojesusUI = (() => {
     host.innerHTML = `
       <div class="hset-sub">📂 tojesus 자료 폴더</div>
       <div class="desc">성경·예언의신·찬미가·찬양·설교 자료를 <b>tojesus 폴더 하나</b>에 모아 둡니다.
-        내장 저장소나 SD카드 맨 위에 두세요. 앱을 지워도 폴더는 남습니다.</div>
+        내장 저장소나 SD카드 맨 위에 두세요. 앱을 지워도 폴더는 남습니다.<br>
+        <b>처음에는 tojesus 에 그냥 넣어도 됩니다</b> — 재등록이 파일 종류(성경·주석·찬미가·예언의신·참고도서·epub)를 보고 알아서 읽고,
+        압축은 풀어서 제자리로 나눠 넣습니다. 음원만은 찬양·설교·성경 오디오를 가릴 수 없어 구역 폴더에 넣어야 합니다.
+        익숙해지면 아래 구역 폴더로 나눠 두세요.</div>
       <div class="desc" id="tj-where"></div>
       <div class="acts" style="margin-top:6px">
         <button class="b-gold" id="tj-rereg">🔄 재등록</button>
@@ -609,7 +676,7 @@ const TojesusUI = (() => {
         <button class="tj-link" id="tj-guide-btn">폴더 배치 안내</button>
       </div>
       <pre class="tj-guide" id="tj-guide" hidden>tojesus/
-${DatasetImport.AREAS.map(a => `├─ ${(a.key + "/").padEnd(13)} ${a.label} — ${a.note}`).join("\n")}</pre>`;
+${DatasetImport.AREAS.filter(a => !a.legacy).map(a => `├─ ${(a.key + "/").padEnd(13)} ${a.label} — ${a.note}`).join("\n")}</pre>`;
     $("tj-rereg").addEventListener("click", () => doReregister());
     if ($("tj-zip")) $("tj-zip").addEventListener("click", pickAndImport);   // 맥 판에는 없다
     $("tj-cancel").addEventListener("click", () => { Tojesus.cancel(); say("그만두는 중…"); });

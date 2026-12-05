@@ -99,7 +99,7 @@ const DatasetImport = (() => {
 
   // ── 종류 가리기 ────────────────────────────────────────────────────
   // 확장자를 먼저 보되, 확장자를 넘기지 않는 태블릿이 있어 **내용으로도** 본다.
-  const DB_EXT = /\.(bdb|sdb|cdb|dct|hdb|cmp|wdb)$/i;
+  const DB_EXT = /\.(bdb|sdb|cdb|dct|hdb|cmp|wdb|rdb|epub|pdf)$/i;   // .pdf — 글자 PDF 를 참고도서로(v5.47.0, js/pdf-rdb.js)   // .rdb = 참고도서(v5.46.0) — .wdb 와 같은 표 · .epub 은 들일 때 .rdb 로 바꾼다(v5.47.0)
   const AUDIO_EXT = /\.(mp3|m4a|aac|ogg|wav|opus|flac)$/i;
 
   // 주소록인가 — 곡 번호 → 음원 자리 꼴의 .json.
@@ -173,7 +173,32 @@ const DatasetImport = (() => {
     if (!prev || mtime !== prev) return false;
     return await BdbStore.has(id);
   }
-  const PREFIX = { dct: "dct:", hym: "hym:", cmt: "cmt:", org: "org:", bdb: "bdb:", egw: "egw:" };
+  const PDF_PICK_MAX = 80 * 1024 * 1024;   // 파일 고르기로 넣는 PDF 의 한도 — 통째로 메모리에 올라온다
+  const PREFIX = { dct: "dct:", hym: "hym:", cmt: "cmt:", org: "org:", bdb: "bdb:", egw: "egw:", ref: "ref:" };
+  // 책(화잇 .wdb · 참고도서 .rdb)의 제목 — 책장에 「DA 시대의 소망」으로 보이려고 들일 때 적어 둔다(v5.46.0).
+  // 자료를 다시 열지 않고 읽게. 없으면 책장이 처음 열 때 채운다
+  const LS_TITLES = "bible-book-titles";
+  const loadTitles = () => { try { return JSON.parse(localStorage.getItem(LS_TITLES) || "{}") || {}; } catch (e) { return {}; } };
+  // 영문 화잇 책은 제목 칸에 소개글이 붙어 있다 — 「The Desire of Ages The Desire of Ages (Volume 3 …」.
+  //   되풀이된 앞부분(「X X」 → X)이나, 둘째 「The」·「(」 앞까지만 남긴다
+  function cleanBookTitle(raw) {
+    const t = String(raw || "").replace(/\s+/g, " ").trim();
+    if (/[가-힣\u3040-\u30ff\u4e00-\u9fff]/.test(t)) return t.slice(0, 80);   // 한글·일본어·중국어 제목은 그대로(괄호도 제목이다)
+    const w = t.split(" "), bare = (x) => x.replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+    for (let n = 1; n * 2 <= w.length; n++) {
+      let same = true;
+      for (let i = 0; i < n && same; i++) same = bare(w[i]) === bare(w[n + i]);
+      if (same && n >= 2) return w.slice(0, n).join(" ");
+    }
+    const cut = t.slice(1).search(/ (The |\()/);
+    return (cut > 0 ? t.slice(0, cut + 1) : t).slice(0, 60).trim();
+  }
+  function saveTitle(id, title) {
+    const t = cleanBookTitle(title); if (!t) return;
+    const m = loadTitles(); m[id] = t.slice(0, 120);
+    try { localStorage.setItem(LS_TITLES, JSON.stringify(m)); } catch (e) {}
+  }
+  function forgetTitle(id) { const m = loadTitles(); if (m[id] == null) return; delete m[id]; try { localStorage.setItem(LS_TITLES, JSON.stringify(m)); } catch (e) {} }
   // 이름만 NFC 로 되붙인 File — 원본은 건드리지 않고 새로 만든다
   function _nfcFile(f) {
     const want = fixName(f && f.name);
@@ -181,6 +206,22 @@ const DatasetImport = (() => {
     const g = new File([f], want, { type: f.type || "", lastModified: f.lastModified || 0 });
     if (f.zipPath) { try { Object.defineProperty(g, "zipPath", { value: f.zipPath }); } catch (e) {} }
     return g;
+  }
+
+  // 글자 PDF → 참고도서(v5.47.0). src: { url } (tojesus 파일 — 필요한 조각만 읽는다) 또는 { data }(고른 파일)
+  //   스캔본(글자가 없는 PDF)은 들이지 않고 scan:true 로 돌려준다 — 전용 리더기에서 읽게(대표 결정)
+  async function storePdf(src, name, mtime, onProgress) {
+    if (window.MINI_EDITION) return { ok: false, name, error: "소형폰 판에서는 들이지 않습니다" };
+    const id = "ref:" + name;
+    if (await isOlderDuplicate(id, mtime)) return { ok: false, name, older: true };
+    if (typeof PdfRdb === "undefined" || !PdfRdb.convert) return { ok: false, name, error: "PDF 바꾸기 도구가 없습니다" };
+    let r;
+    try { r = await PdfRdb.convert(src, { SQL: await initSql(), name, onProgress }); }
+    catch (e) { return { ok: false, name, scan: !!(e && e.scan), error: (e && e.message) || "PDF 를 읽지 못했습니다" }; }
+    await BdbStore.save(id, name, r.bytes.buffer.slice(r.bytes.byteOffset, r.bytes.byteOffset + r.bytes.byteLength));
+    recordMtime(id, mtime);
+    saveTitle(id, r.title);
+    return { ok: true, name, kind: "ref", id, pages: r.pages };
   }
 
   async function storeDb(file) {
@@ -191,17 +232,33 @@ const DatasetImport = (() => {
     // 파일은 자모가 쪼개져 있어(NFD) 같은 이름이 두 벌이 되는 구멍이었다.
     file = _nfcFile(file);
     let ext = (file.name.match(DB_EXT) || [, ""])[1].toLowerCase();
+    if (ext === "pdf") {                                                // 고른 PDF — 통째로 읽되 너무 크면 막는다(재등록은 주소로 읽어 한도가 없다)
+      if (file.size > PDF_PICK_MAX) return { ok: false, name: file.name, error: `PDF 가 너무 큽니다(${Math.round(PDF_PICK_MAX / 1048576)}MB 넘음) — tojesus 에 넣고 재등록하세요` };
+      return storePdf({ data: new Uint8Array(await file.arrayBuffer()) }, file.name.replace(DB_EXT, ""), file.lastModified || 0);
+    }
     const buf = await file.arrayBuffer();
     const u8 = new Uint8Array(buf);
     const zipMagic = u8[0] === 0x50 && u8[1] === 0x4B;                  // "PK" = ZIP(.cmp)
     const sqlMagic = String.fromCharCode(...u8.slice(0, 15)) === "SQLite format 3";
     // 확장자를 안 넘기는 태블릿이 있다 — 내용으로 메운다
-    if (!ext && zipMagic) ext = "cmp";
+    if (!ext && zipMagic) ext = (String.fromCharCode(...u8.slice(30, 58)) === "mimetypeapplication/epub+zip") ? "epub" : "cmp";
     else if (!ext && sqlMagic) ext = "bdb";                             // 세부는 아래 표 검사로
     if (!ext) return { ok: false, name: file.name, error: "미지원" };
     const name = file.name.replace(DB_EXT, "");
     const mtime = file.lastModified || 0;
 
+    if (ext === "epub") {                                               // 참고도서 epub → .rdb 로 바꿔 담는다(v5.47.0, js/epub-rdb.js)
+      const id = "ref:" + name;
+      if (await isOlderDuplicate(id, mtime)) return { ok: false, name, older: true };
+      if (typeof EpubRdb === "undefined" || !EpubRdb.convert) return { ok: false, name, error: "epub 바꾸기 도구가 없습니다" };
+      let r;
+      try { r = await EpubRdb.convert(buf, { SQL: await initSql(), name }); }
+      catch (e) { return { ok: false, name, error: (e && e.message) || "epub 을 읽지 못했습니다" }; }
+      await BdbStore.save(id, name, r.bytes.buffer.slice(r.bytes.byteOffset, r.bytes.byteOffset + r.bytes.byteLength));
+      recordMtime(id, mtime);
+      saveTitle(id, r.title);
+      return { ok: true, name, kind: "ref", id, pages: r.pages };
+    }
     if (ext === "cmp") {                                                // 찬미가 악보(ZIP)
       if (!zipMagic) return { ok: false, name, error: "ZIP 아님" };
       const id = "hymimg:" + name;
@@ -217,12 +274,16 @@ const DatasetImport = (() => {
       try { return db.exec(`SELECT name FROM sqlite_master WHERE type='table' AND lower(name)='${tb}' LIMIT 1`).length > 0; }
       catch (e) { return false; }
     };
-    let kind;
+    let kind, bookTitle = "";
     if (ext === "dct" || hasTable("lexicon")) kind = "dct";
     else if (ext === "hdb" || hasTable("hymnal")) kind = "hym";
-    else if (ext === "wdb" || hasTable("egw")) {                        // 화잇 저서 — 성경 표가 없다
-      if (!hasTable("egw")) { db.close(); return { ok: false, name, error: "화잇 저서 형식 아님" }; }
-      kind = "egw";
+    else if (ext === "wdb" || ext === "rdb" || hasTable("egw")) {      // 화잇 저서·참고도서 — 성경 표가 없다
+      if (!hasTable("egw")) { db.close(); return { ok: false, name, error: ext === "rdb" ? "참고도서 형식 아님" : "화잇 저서 형식 아님" }; }
+      // 종류는 확장자로 — .rdb 는 참고도서, .wdb 는 화잇. 표 안에 kind="ref" 라고 적힌 .wdb 도 참고도서로(v5.46.0)
+      let metaKind = "";
+      try { const r = db.exec("SELECT kind FROM Meta LIMIT 1"); metaKind = r.length ? String(r[0].values[0][0] || "") : ""; } catch (e) { /* 옛 파일엔 kind 칸이 없다 */ }
+      kind = (ext === "rdb" || metaKind === "ref") ? "ref" : "egw";
+      try { const r = db.exec("SELECT title FROM Book LIMIT 1"); if (r.length) bookTitle = r[0].values[0][0]; } catch (e) { /* 제목 칸이 없는 책 */ }
     } else {
       let fine = false;
       try {
@@ -237,6 +298,7 @@ const DatasetImport = (() => {
     const id = PREFIX[kind] + name;
     if (await isOlderDuplicate(id, mtime)) return { ok: false, name, older: true };
     await BdbStore.save(id, name, buf); recordMtime(id, mtime);
+    if (bookTitle) saveTitle(id, bookTitle);
     return { ok: true, name, kind, id };
   }
 
@@ -417,7 +479,9 @@ const DatasetImport = (() => {
   const AREAS = [
     { key: "bethlehem",   ico: "📖", label: "성경(베들레헴)",  take: "db",     note: "역본·주석·원어·사전·찬미가 가사·악보" },
     { key: "audiobible",  ico: "🎧", label: "성경 오디오",     take: "audio",  note: "<역본>/01_창세기/001.mp3" },
-    { key: "egwbooks",    ico: "✒️", label: "예언의신 책",     take: "db",     note: "화잇 저서 .wdb" },
+    { key: "ebooks",      ico: "📚", label: "예언의신·참고도서", take: "db",   note: "egw/<언어>/책.wdb (KR·EN·ID·CN·JP) · ref/책.rdb·.epub·.pdf — epub·PDF 는 앱 안에서 글자만 담은 참고도서로 바뀝니다(그림·표 빠짐, 스캔본 PDF 는 안 됨). 원본은 폴더에 그대로 두세요" },
+    // 옛 자리 — 읽기는 한다. 새로 만들지는 않는다(DIR_KEYS). ebooks/egw/<언어> 로 옮기기를 권한다(v5.46.0)
+    { key: "egwbooks",    ico: "✒️", label: "예언의신 책 (옛 자리)", take: "db", note: "ebooks/egw/KR·EN 으로 옮겨 주세요 — 지금도 읽습니다", legacy: true },
     { key: "audioegw",    ico: "🎙", label: "예언의신 오디오", take: "audio",  note: "<언어>/<책>/001.mp3 — KR·EN·CN·JP·ID" },
     { key: "sdahymnal",   ico: "🎹", label: "찬미가 반주·찬양", take: "hymn",   note: "<출처>/반주/001.mp3 · 찬양/001.mp3 · 주소록 .json" },
     { key: "praise",      ico: "🎵", label: "찬양 앨범",       take: "praise", note: "<앨범>/곡 — 앨범 이름이 분류·태그가 된다" },
@@ -426,7 +490,40 @@ const DatasetImport = (() => {
     { key: "_inbox",      ico: "📥", label: "받은 압축",       take: "inbox",  note: "여기 넣은 압축은 재등록 때 풀지 묻는다" }
   ];
   const AREA_KEYS = AREAS.map(a => a.key);
+  const DIR_KEYS = AREAS.filter(a => !a.legacy).map(a => a.key);   // 재등록이 만들어 두는 구역 폴더
   const EGW_LANGS = ["KR", "EN", "CN", "JP", "ID"];
+  // 언어 폴더 약자 → 언어(말씀듣기 오디오와 같은 약속, v5.46.0 대표 지시 KR·EN·ID·CN·JP)
+  const BOOK_LANG = { KR: "ko", EN: "en", ID: "in", CN: "zh", JP: "ja" };
+  const LANG_PREFIX = { ko: "ko_", en: "", in: "in_", zh: "zh_", ja: "ja_" };   // 앱 안 이름의 머리 — 한글은 예전처럼 ko_
+  const LANG_HEAD = /^(ko|in|zh|ja)_/;
+
+  // 구역 폴더 밖에 둔 파일(v5.47.0, 대표 요청 — 처음 쓰는 분은 tojesus 에 다 넣기만 해도 되게).
+  //   "db"   자료 파일(성경·주석·찬미가·예언의신 .wdb·참고도서 .rdb·.epub) — 확장자로 알아 그대로 들인다
+  //   "zip"  압축 — 받은 압축처럼 풀어 구역 폴더로 나눠 넣을지 묻는다(풀면 저절로 제자리)
+  //   "audio" 음원 — 찬양인지 설교인지 성경 오디오인지 알 수 없어 들이지 않고 알린다
+  //   null   안내 글·표지 등 — 말하지 않는다 / "other" 그 밖
+  function looseKind(path) {
+    const segs = String(path || "").split("/"), leaf = segs[segs.length - 1] || "";
+    if (segs.length === 1 && /\.(md|txt|json)$/i.test(leaf)) return null;
+    if (isJunk(leaf)) return null;
+    if (DB_EXT.test(leaf)) return "db";
+    if (/\.zip$/i.test(leaf)) return /백업|backup/i.test(leaf) ? null : "zip";   // 앱 백업 묶음은 풀 자료가 아니다
+    if (AUDIO_EXT.test(leaf)) return "audio";
+    return "other";
+  }
+
+  // tojesus 안 경로 → 앱 안에 들일 파일 이름(v5.46.0). 화잇은 언어 폴더에서 언어를 읽어 이름 앞에 붙인다 —
+  //   ebooks/egw/KR/DA.wdb → ko_DA.wdb · ebooks/egw/EN/DA.wdb → DA.wdb · 옛 egwbooks/ko_DA.wdb → 그대로.
+  //   그래서 예전에 들인 화잇 책·형광펜의 이름(egw:ko_DA)이 그대로 이어진다.
+  //   참고도서(ref)는 대역이 없어 언어를 이름에 붙이지 않는다(대표 결정 12-06). 그 밖의 구역은 파일 이름 그대로
+  function bookFileName(path) {
+    const segs = fixName(path).split("/").filter(Boolean);
+    const leaf = segs[segs.length - 1] || "";
+    if (segs.length < 3 || segs[0].toLowerCase() !== "ebooks" || segs[1].toLowerCase() !== "egw") return leaf;
+    const lang = segs.length >= 4 ? BOOK_LANG[segs[2].toUpperCase()] : null;
+    if (!lang) return leaf;
+    return LANG_PREFIX[lang] + leaf.replace(LANG_HEAD, "");
+  }
   // 압축 안 맨 위에 흔히 붙는 그릇 이름 — 행선지를 정할 때 떼어 낸다
   const WRAPPERS = new Set(["tojesus", "hymns", "hymn", "찬미가", "music"]);
 
@@ -445,11 +542,20 @@ const DatasetImport = (() => {
     const top = segs[0].toLowerCase();
     if (segs.length >= 2 && AREA_KEYS.includes(top)) {
       if (top === "audioegw" && EGW_LANGS.includes(segs[1].toUpperCase())) segs[1] = segs[1].toUpperCase();
+      if (top === "ebooks" && segs.length >= 3) {
+        segs[1] = segs[1].toLowerCase();
+        if (segs.length >= 4 && BOOK_LANG[segs[2].toUpperCase()]) segs[2] = segs[2].toUpperCase();
+      }
       return { dest: [top, ...segs.slice(1)].join("/"), area: top };
     }
     // ② 파일 속(확장자)으로
     if (/\.(bdb|cdb|sdb|dct|hdb|cmp)$/i.test(leaf)) return { dest: "bethlehem/" + leaf, area: "bethlehem" };
-    if (/\.wdb$/i.test(leaf)) return { dest: "egwbooks/" + leaf, area: "egwbooks" };
+    if (/\.wdb$/i.test(leaf)) {                                         // 화잇 — ko_ 가 붙었으면 한글, 아니면 영문(v5.46.0)
+      const m = leaf.match(LANG_HEAD);
+      const code = m ? { ko: "KR", in: "ID", zh: "CN", ja: "JP" }[m[1]] : "EN";
+      return { dest: `ebooks/egw/${code}/${leaf.replace(LANG_HEAD, "")}`, area: "ebooks" };
+    }
+    if (/\.(rdb|epub|pdf)$/i.test(leaf)) return { dest: "ebooks/ref/" + leaf, area: "ebooks" };
     if (/\.json$/i.test(leaf)) return { dest: "sdahymnal/" + leaf, area: "sdahymnal" };
     if (/\.zip$/i.test(leaf)) return { dest: "_inbox/" + leaf, area: "_inbox" };
     if (!AUDIO_EXT.test(leaf)) return { skip: "other" };
@@ -475,7 +581,7 @@ const DatasetImport = (() => {
 
   // 자료 파일이 이미 최신으로 들어 있나 — 폴더에서 읽기 전에 견준다(훑은 날짜로).
   // 앱 안의 이름은 storeDb 와 같은 규칙. 확장자로만 가리므로 틀려도 손해는 다시 읽는 것뿐이다.
-  const EXT_ID = { bdb: "bdb:", cdb: "cmt:", sdb: "org:", dct: "dct:", hdb: "hym:", cmp: "hymimg:", wdb: "egw:" };
+  const EXT_ID = { bdb: "bdb:", cdb: "cmt:", sdb: "org:", dct: "dct:", hdb: "hym:", cmp: "hymimg:", wdb: "egw:", rdb: "ref:", epub: "ref:", pdf: "ref:" };
   // 날짜 기록(localStorage)만 믿지 않는다 — 앱 안 저장소(IndexedDB)가 비워졌는데 기록만 남으면
   // 「이미 최신」이라며 영영 다시 들이지 않는다(에뮬레이터에서 실제로 봄). 정말 들어 있는지도 본다.
   async function isUpToDate(fileName, mtime) {
@@ -513,6 +619,7 @@ const DatasetImport = (() => {
   return { isJunk, fixName, isZip, unzip, sniff, looksLikePack, addPack,
            storeDb, run, summarize, initSql, DB_EXT, AUDIO_EXT,
            canExtract, extractToFolder,
-           AREAS, AREA_KEYS, EGW_LANGS, placeEntry, destForAsk, isUpToDate, goneDatasets, forgetMtime };
+           AREAS, AREA_KEYS, DIR_KEYS, EGW_LANGS, BOOK_LANG, placeEntry, destForAsk, isUpToDate, goneDatasets, forgetMtime,
+           bookFileName, loadTitles, saveTitle, forgetTitle, cleanBookTitle, looseKind, storePdf };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = DatasetImport;

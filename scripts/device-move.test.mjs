@@ -105,7 +105,7 @@ function loadTojesus({ volumes, items, hymnLinked }) {
   let cleared = 0;
   const HymnFolder = { isLinked: () => hymnLinked, clear: () => { cleared++; }, scan: async () => {}, count: () => 0 };
   const DatasetImport = {
-    AREAS: [], AREA_KEYS: ["bethlehem", "egwbooks", "sdahymnal", "praise", "audiobible", "audioegw", "audiosermon", "_inbox", "attach"],
+    AREAS: [], AREA_KEYS: ["bethlehem", "ebooks", "egwbooks", "sdahymnal", "praise", "audiobible", "audioegw", "audiosermon", "_inbox", "attach"],
     DB_EXT: /\.(bdb|sdb|cdb|dct|hdb|cmp|wdb)$/i, AUDIO_EXT: /\.(mp3|m4a|aac|ogg|wav|opus|flac)$/i,
     isUpToDate: async () => true, storeDb: async () => ({ ok: true })
   };
