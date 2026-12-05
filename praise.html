@@ -373,6 +373,10 @@
     .hym-acts .hym-star { background: none; border: none; padding: 4px 4px; font-size: 19px; color: var(--dim); }
     .hym-acts .hym-star.on, .hym-star.on { color: var(--gold); }
     .hym-favview.on, .hym-favbtn.on { color: var(--gold); border-color: var(--gold); }
+    /* 가사 책 고르기 — 책이 둘 이상일 때만(v5.44.1) */
+    .hym-book { flex: 0 1 auto; min-width: 0; max-width: 40%; background: var(--card); border: 1px solid var(--line); color: var(--text); border-radius: 8px; font-family: inherit; font-size: 13px; padding: 6px 8px; }
+    .hym-book[hidden] { display: none; }
+    .hym-sticky.fav .hym-book { display: none; }
     .hym-fav-sort { display: none; }
     .hym-sticky.fav .hym-fav-sort { display: inline-flex; }
     .hym-sticky.fav .hym-bar-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -644,6 +648,7 @@
       <div class="lib-sticky hym-sticky" id="hym-sticky">
         <div class="hym-bar">
           <span class="hym-bar-title" id="hym-bar-title">찬미가</span>
+          <select class="hym-book" id="hym-book" hidden aria-label="가사 책 고르기"></select>
           <div class="sort-seg hym-fav-sort" id="hym-fav-sort" role="group" aria-label="즐겨부르기 순서">
             <button data-sort="added">담은 순서</button><button data-sort="name">가나다순</button>
           </div>
@@ -1062,7 +1067,8 @@
   <script src="js/bdb-store.js?v=7"></script>
   <script src="js/hymn-source.js?v=4"></script>
   <script src="js/hymn-folder.js?v=17"></script>
-  <script src="js/hymnal.js?v=15"></script>
+  <script src="js/hymn-pick.js?v=1"></script>
+  <script src="js/hymnal.js?v=16"></script>
   <script src="js/tags.js?v=16"></script>
   <script src="js/card-exchange.js?v=2"></script>
   <script src="js/id3.js?v=2"></script>

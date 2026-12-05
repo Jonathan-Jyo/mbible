@@ -22,6 +22,8 @@
     "test:backup": "node --test scripts/backup-describe.test.mjs",
     "test:verse": "node --test scripts/cmt-verse-words.test.mjs",
     "test:device": "node --test scripts/device-move.test.mjs",
-    "test:fav": "node --test scripts/favorites.test.mjs"
+    "test:fav": "node --test scripts/favorites.test.mjs",
+    "test:hympick": "node --test scripts/hymn-pick.test.mjs",
+    "test:rereg": "node --test scripts/reregister-gone.test.mjs"
   }
 }

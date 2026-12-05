@@ -11,8 +11,11 @@ function fakeStorage(init) {
     getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k)
   };
 }
+// 시계는 부를 때마다 1ms 씩 간다 — 같은 1ms 안에 ♥ 두 번이 같은 때로 묶여 순서가 흔들리던 것(시험만의 일)
+let tick = 1_000_000;
+class StepDate extends Date { static now() { return ++tick; } }
 function load(file, name, ls) {
-  const ctx = { window: { addEventListener() {} }, console, localStorage: ls, Intl, Date, setTimeout, clearTimeout };
+  const ctx = { window: { addEventListener() {} }, console, localStorage: ls, Intl, Date: StepDate, setTimeout, clearTimeout };
   vm.runInNewContext(fs.readFileSync(new URL("../" + file, import.meta.url), "utf8") + `\n;globalThis.__x = ${name};`, ctx);
   return ctx.__x;
 }
