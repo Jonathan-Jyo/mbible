@@ -41,6 +41,7 @@ JS
 #     코드에서도 막는다(js/bdb-store.js 의 mini() 한 곳 · class="no-mini" · MINI_EDITION 검사)
 rm -f "$OUT/key.html"
 rm -rf "$OUT/lib/sqljs"   # 자료를 열지 않으므로 sql.js(712KB)도 담지 않는다(v4.35.1)
+rm -rf "$OUT/lib/pdfjs"   # 참고도서 PDF 를 들이지 않으므로 pdf.js(3MB)도 담지 않는다(v4.39.2)
 python3 - "$OUT/data/bible-db" <<'PYTRIM'
 import glob, json, os, sys
 DROP = {"zh", "ja", "in"}

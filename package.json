@@ -12,7 +12,8 @@
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
-    "patch-package": "^8.0.1"
+    "patch-package": "^8.0.1",
+    "pdfjs-dist": "^3.11.174"
   },
   "scripts": {
     "postinstall": "patch-package",
@@ -24,6 +25,9 @@
     "test:device": "node --test scripts/device-move.test.mjs",
     "test:fav": "node --test scripts/favorites.test.mjs",
     "test:hympick": "node --test scripts/hymn-pick.test.mjs",
-    "test:rereg": "node --test scripts/reregister-gone.test.mjs"
+    "test:rereg": "node --test scripts/reregister-gone.test.mjs",
+    "test:ebooks": "node --test scripts/ebooks.test.mjs",
+    "test:names": "node --test scripts/bible-names.test.mjs",
+    "test:pdf": "node --test scripts/pdf-rdb.test.mjs"
   }
 }
