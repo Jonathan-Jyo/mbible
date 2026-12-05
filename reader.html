@@ -1308,9 +1308,9 @@
 <script src="js/relay-bar.js?v=5"></script>
 <script src="lib/jszip.min.js"></script>
 <script src="js/hymn-source.js?v=1"></script>
-<script src="js/dataset-import.js?v=12"></script>
+<script src="js/dataset-import.js?v=13"></script>
 <script src="js/epub-rdb.js?v=1"></script>
-<script src="js/pdf-rdb.js?v=1"></script>
+<script src="js/pdf-rdb.js?v=2"></script>
 <script src="js/bible-names.js?v=1"></script>
 <script src="js/nfc-fix.js?v=1"></script>
 <script src="js/backup-core.js?v=8"></script>
@@ -2470,7 +2470,7 @@ async function renderDbManage() {
       <button class="vdel" onclick="removeBdb('${jid}')">삭제</button></div>`;
   }).join("");
   html += `<div class="ver-section">📚 참고도서 (.rdb · .epub · .pdf) — 이름을 누르면 펴집니다 · 삭제
-    <span style="font-weight:400;color:var(--dim);font-size:var(--fs-hint)">epub·PDF 는 앱 안에서 글자만 담은 참고도서로 바뀝니다(그림·표 빠짐, 스캔본 PDF 는 안 됨) — 원본은 tojesus 안 그 자리에 그대로 두세요</span></div>`;
+    <span style="font-weight:400;color:var(--dim);font-size:var(--fs-hint)">epub·PDF 는 앱 안에서 글자만 담은 참고도서로 바뀝니다(그림·표 빠짐). 스캔한 PDF(기계로 읽은 글자층이 덧붙은 것도)는 전용 리더기로 — 원본은 tojesus 안 그 자리에 그대로 두세요</span></div>`;
   if (!refs.length) html += `<div style="padding:10px 16px;color:var(--dim);font-size:13px">넣어 둔 참고도서가 없습니다. tojesus 에 epub·rdb 를 넣고(ebooks/ref 폴더면 더 좋습니다) 재등록하세요.</div>`;
   else html += refs.map(r => {
     const jid = r.id.replace(/'/g, "\\'");

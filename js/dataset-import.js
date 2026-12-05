@@ -217,7 +217,7 @@ const DatasetImport = (() => {
     if (typeof PdfRdb === "undefined" || !PdfRdb.convert) return { ok: false, name, error: "PDF 바꾸기 도구가 없습니다" };
     let r;
     try { r = await PdfRdb.convert(src, { SQL: await initSql(), name, onProgress }); }
-    catch (e) { return { ok: false, name, scan: !!(e && e.scan), error: (e && e.message) || "PDF 를 읽지 못했습니다" }; }
+    catch (e) { return { ok: false, name, scan: !!(e && e.scan), ocr: !!(e && e.ocr), error: (e && e.message) || "PDF 를 읽지 못했습니다" }; }
     await BdbStore.save(id, name, r.bytes.buffer.slice(r.bytes.byteOffset, r.bytes.byteOffset + r.bytes.byteLength));
     recordMtime(id, mtime);
     saveTitle(id, r.title);
@@ -479,7 +479,7 @@ const DatasetImport = (() => {
   const AREAS = [
     { key: "bethlehem",   ico: "📖", label: "성경(베들레헴)",  take: "db",     note: "역본·주석·원어·사전·찬미가 가사·악보" },
     { key: "audiobible",  ico: "🎧", label: "성경 오디오",     take: "audio",  note: "<역본>/01_창세기/001.mp3" },
-    { key: "ebooks",      ico: "📚", label: "예언의신·참고도서", take: "db",   note: "egw/<언어>/책.wdb (KR·EN·ID·CN·JP) · ref/책.rdb·.epub·.pdf — epub·PDF 는 앱 안에서 글자만 담은 참고도서로 바뀝니다(그림·표 빠짐, 스캔본 PDF 는 안 됨). 원본은 폴더에 그대로 두세요" },
+    { key: "ebooks",      ico: "📚", label: "예언의신·참고도서", take: "db",   note: "egw/<언어>/책.wdb (KR·EN·ID·CN·JP) · ref/책.rdb·.epub·.pdf — epub·PDF 는 앱 안에서 글자만 담은 참고도서로 바뀝니다(그림·표 빠짐). 스캔한 PDF(기계로 읽은 글자층이 덧붙은 것도)는 전용 리더기로. 원본은 폴더에 그대로 두세요" },
     // 옛 자리 — 읽기는 한다. 새로 만들지는 않는다(DIR_KEYS). ebooks/egw/<언어> 로 옮기기를 권한다(v5.46.0)
     { key: "egwbooks",    ico: "✒️", label: "예언의신 책 (옛 자리)", take: "db", note: "ebooks/egw/KR·EN 으로 옮겨 주세요 — 지금도 읽습니다", legacy: true },
     { key: "audioegw",    ico: "🎙", label: "예언의신 오디오", take: "audio",  note: "<언어>/<책>/001.mp3 — KR·EN·CN·JP·ID" },

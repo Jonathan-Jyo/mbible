@@ -6,6 +6,8 @@
 //   · 장 = PDF 책갈피(목차)의 첫 단계. 없으면 「1–10쪽」처럼 10쪽씩 묶는다
 //   · 쪽마다 되풀이되는 머리말·꼬리말(책 이름·쪽 번호)은 걷어 낸다
 //   · 글자가 거의 없으면(스캔본) 바꾸지 않고 「전용 리더기에서」로 알린다(대표 결정 — 글자 PDF 만)
+//   · 스캔 그림 위에 기계로 읽은 글자층(OCR)을 덧붙인 PDF 도 걸러 낸다(v5.47.1 대표 결정) — 그 글자층은
+//     「보이지 않는 글자」(그리기 방식 3)로 깔려 있다. 몇 쪽을 골라 보아 글자 대부분이 보이지 않는 글자면 스캔본으로 본다
 //   PdfRdb.convert({ url } | { data }, { SQL, name, onProgress(i, n) }) → { bytes, title, lang, pages }
 //     url — tojesus 파일 주소(/_tojesus_/…). pdf.js 가 필요한 조각만 읽어 큰 스캔 PDF(수백 MB)도 그림은 읽지 않는다
 //   PdfRdb.linesToParas(lines) · stripRepeats(pages) — 시험용
@@ -15,6 +17,8 @@
   const SCAN_PROBE = 12;        // 처음 이만큼의 쪽으로 스캔본인지 본다
   const SCAN_CHARS = 20;        // 쪽당 평균 글자가 이보다 적으면 스캔본
   const GROUP = 10;             // 책갈피가 없을 때 장 하나에 묶을 쪽 수
+  const OCR_PAGES = 4;          // 글자층(OCR) 검사에 볼 쪽 수 — 앞·사분·가운데·뒤사분
+  const OCR_SHARE = 0.8;        // 보이지 않는 글자가 이만큼 넘으면 스캔에 덧붙인 글자층
   let _lib = null;
 
   function loadLib() {
@@ -84,6 +88,24 @@
     }));
   }
 
+  // 스캔에 덧붙인 글자층인가 — 고른 쪽들의 글자 그리기 가운데 보이지 않는 것(방식 3)의 몫
+  async function isOcrScan(lib, doc) {
+    const n = doc.numPages, OPS = lib.OPS;
+    const picks = [...new Set([Math.min(3, n), Math.ceil(n * 0.25), Math.ceil(n * 0.5), Math.ceil(n * 0.75)])].filter(p => p >= 1).slice(0, OCR_PAGES);
+    let shown = 0, hidden = 0;
+    for (const p of picks) {
+      const page = await doc.getPage(p);
+      const ops = await page.getOperatorList();
+      let mode = 0;
+      ops.fnArray.forEach((fn, i) => {
+        if (fn === OPS.setTextRenderingMode) mode = ops.argsArray[i][0];
+        else if (fn === OPS.showText || fn === OPS.showSpacedText) { if (mode === 3) hidden++; else shown++; }
+      });
+      page.cleanup();
+    }
+    return shown + hidden >= 10 && hidden / (shown + hidden) >= OCR_SHARE;
+  }
+
   // 책갈피 첫 단계 → [{ page(1~), title }]
   async function outlineStarts(doc) {
     let ol = null; try { ol = await doc.getOutline(); } catch (e) { return []; }
@@ -112,6 +134,9 @@
     const doc = await task.promise;
     try {
       const n = doc.numPages;
+      if (await isOcrScan(lib, doc)) {      // 다 읽기 전에 먼저 — 수백 쪽을 헛되이 읽지 않게
+        const e = new Error("스캔한 PDF(기계로 읽은 글자층)입니다 — 전용 리더기에서 읽으세요"); e.scan = true; e.ocr = true; throw e;
+      }
       const raw = []; let probeChars = 0;
       for (let i = 1; i <= n; i++) {
         if (o.onProgress && (i === 1 || i % 10 === 0)) o.onProgress(i, n);
@@ -168,5 +193,5 @@
     }
   }
 
-  window.PdfRdb = { convert, linesToParas, stripRepeats, itemsToLines, loadLib };
+  window.PdfRdb = { convert, linesToParas, stripRepeats, itemsToLines, loadLib, isOcrScan };
 })();

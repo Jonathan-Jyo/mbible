@@ -27,3 +27,11 @@ test("쪽마다 되풀이되는 머리말·쪽 번호는 걷는다", () => {
   const out = P.stripRepeats([page(1), page(2), page(3), page(4)]);
   assert.deepEqual(plain(out[2].map(l => l.t)), ["하나님이 가라사대", "빛이 있으라"]);
 });
+
+test("스캔에 덧붙인 글자층(OCR) — 고른 쪽의 글자 대부분이 보이지 않으면 스캔본", async () => {
+  const OPS = { setTextRenderingMode: 1, showText: 2, showSpacedText: 3, paintImageXObject: 4 };
+  const fakeDoc = (mode) => ({ numPages: 40, getPage: async () => ({
+    getOperatorList: async () => ({ fnArray: [1, 4, 2, 2, 3, 2], argsArray: [[mode], [], [], [], [], []] }), cleanup() {} }) });
+  assert.equal(await P.isOcrScan({ OPS }, fakeDoc(3)), true);    // 언약의말씀·사복음서 같은 것
+  assert.equal(await P.isOcrScan({ OPS }, fakeDoc(0)), false);   // 글자로 만든 PDF(믿음의 상록수처럼 사진이 섞여도)
+});

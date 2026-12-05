@@ -238,7 +238,7 @@ const Tojesus = (() => {
           ? await D().storePdf({ url: tjUrl(f.path) }, leaf.replace(/\.pdf$/i, ""), f.mtime,
               (p, n) => say(`PDF 를 읽는 중… ${i}/${dbFiles.length} — ${leaf} (${p}/${n}쪽)`))
           : await D().storeDb(await readAsFile(f.path, f.mtime, f.name));
-        if (r.scan) { rep.db.scans.push(leaf); continue; }
+        if (r.scan) { rep.db.scans.push(leaf + (r.ocr ? " — 스캔에 기계로 읽은 글자층" : " — 글자 없음")); continue; }
         if (r.ok) { rep.db.added++; if (/\.epub$/i.test(leaf)) rep.db.epubs++; if (/\.pdf$/i.test(leaf)) rep.db.pdfs++; }
         else if (r.older) rep.db.same++;
         else rep.db.failed.push(`${leaf} — ${r.error || "모르는 형식"}`);
@@ -477,7 +477,7 @@ const TojesusUI = (() => {
     if (r.praise.fresh) bits.push(`찬양 새 곡 ${r.praise.fresh}`);
     if (r.praise.gone) bits.push(`🚫 찬양 원본 없음 ${r.praise.gone}`);
     if (r.db.gone && r.db.gone.length) bits.push(`폴더에 없는 자료 ${r.db.gone.length}`);
-    if (r.loose && r.loose.db) bits.push(`구역 폴더 밖에 둔 자료 ${r.loose.db}개도 읽음`);
+    if (r.loose && r.loose.db) bits.push(`구역 폴더 밖에 둔 자료 ${r.loose.db}개도 살펴봄`);
     if (r.legacyEgw) bits.push(`옛 egwbooks 폴더의 책 ${r.legacyEgw}권 — ebooks/egw/KR·EN 으로 옮겨 주세요(지금도 읽습니다)`);
     if (r.hymnCleared) bits.push("이 기기에 없는 찬미가 음원 목록을 비움");
     if (r.praiseParts) bits.push(`모으다 끊긴 임시 파일 ${r.praiseParts}개 치움`);
@@ -501,8 +501,9 @@ const TojesusUI = (() => {
       const notes = [];
       if (r.db.failed.length) notes.push("들이지 못한 자료:\n" + r.db.failed.slice(0, 8).map(x => "· " + x).join("\n"));
       // epub 을 참고도서로 바꿔 담은 때 — 앱 안은 글자만, 원본은 폴더에 두어야 한다(v5.47.0 대표 요청)
-      if (r.db.scans && r.db.scans.length) notes.push(`글자가 없는 PDF(스캔본) ${r.db.scans.length}권은 넣지 않았습니다 — 전용 리더기에서 읽으세요:\n` +
-        r.db.scans.slice(0, 6).map(x => "· " + x).join("\n"));
+      if (r.db.scans && r.db.scans.length) notes.push(`스캔한 PDF ${r.db.scans.length}권은 넣지 않았습니다 — 전용 리더기(PDF 앱)에서 읽으세요:\n` +
+        r.db.scans.slice(0, 6).map(x => "· " + x).join("\n") + (r.db.scans.length > 6 ? `\n… 외 ${r.db.scans.length - 6}권` : "") +
+        "\n\n스캔 그림 위에 기계로 읽은 글자층(OCR)이 덧붙은 PDF 도 오타가 많아 넣지 않습니다. 앱에는 글자로 만든 PDF·epub 만 담깁니다.");
       const conv = [r.db.epubs ? `epub ${r.db.epubs}권` : "", r.db.pdfs ? `PDF ${r.db.pdfs}권` : ""].filter(Boolean).join(" · ");
       if (conv) notes.push(`${conv}을 참고도서로 바꿔 앱에 담았습니다.\n\n` +
         "· 앱 안에는 글자만 담깁니다 — 그림·표·글꼴 모양은 빠집니다. 그런 책은 전용 리더기로 읽으세요.\n" +
