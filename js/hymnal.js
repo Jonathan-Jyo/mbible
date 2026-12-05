@@ -28,6 +28,8 @@ const Hymnal = (() => {
   }
 
   let _src = null;        // 지금 보고 있는 가사 .hdb의 id
+  let _scoreId = null;    // 그 책에 맞는 악보 묶음(hymimg:) — 없으면 악보를 보이지 않는다(v5.44.1)
+  const BOOK_KEY = "bible-hymn-book";   // 가사 책이 여럿일 때 사용자가 고른 것
   let _max = 0;           // 마지막 곡 번호
   let _cur = 0;           // 지금 열어 둔 곡
   let _mode = "lyrics";   // lyrics | score
@@ -100,12 +102,35 @@ const Hymnal = (() => {
   function favBtnHtml(c) { const on = isFav(c); return `<button class="hym-star${on ? " on" : ""}" data-fav="${c}" title="${on ? "즐겨부르기에서 빼기" : "즐겨부르기에 담기"}">${on ? "★" : "☆"}</button>`; }
 
   // 가사 자료 고르기 — 목록 기억에만 있고 실제로는 없는 것은 건너뛰고 기억도 바로잡는다(v5.44.0, 태블릿1 복원 뒤)
+  // 가사 책이 여럿이면 악보와 이름이 같은 책을 먼저 쓴다(v5.44.1, js/hymn-pick.js) — 예전에는 맨 앞 하나라
+  // 「새찬송가」가 「찬미가」 앞에 서서 목록은 새찬송가, 악보는 찬미가로 어긋났다(2026-12-05 태블릿2)
   let _srcMissing = false;
+  let _books = [];        // 실제로 있는 가사 책들 — 머리줄 고르기에 쓴다
   async function pickSource() {
     _srcMissing = false;
-    for (const x of await listLyrics()) { try { if (await BdbStore.has(x.id)) return x.id; } catch (e) {} _srcMissing = true; }
+    const real = [];
+    for (const x of await listLyrics()) { try { if (await BdbStore.has(x.id)) { real.push(x); continue; } } catch (e) {} _srcMissing = true; }
     if (_srcMissing) { try { await BdbStore.verify(); } catch (e) {} }
-    return null;
+    _books = real;
+    if (!real.length) { _scoreId = null; renderBookPick(); return null; }
+    const scores = await listScores();
+    const id = HymnPick.chooseLyrics(real, scores, localStorage.getItem(BOOK_KEY));
+    _scoreId = HymnPick.scoreFor(id, real, scores);
+    _max = 0;
+    renderBookPick(id);
+    return id;
+  }
+  // 머리줄의 책 고르기 — 책이 둘 이상일 때만 보인다
+  function renderBookPick(cur) {
+    const sel = $("#hym-book"); if (!sel) return;
+    sel.hidden = _books.length < 2;
+    sel.innerHTML = _books.map(x => `<option value="${esc(x.id)}"${x.id === cur ? " selected" : ""}>${esc(HymnPick.nameOf(x.id))}</option>`).join("");
+  }
+  function chooseBook(id) {
+    try { localStorage.setItem(BOOK_KEY, id); } catch (e) {}
+    _src = null;
+    window.scrollTo(0, 0);
+    renderList({ center: true });
   }
   const MISSING_MSG = `<div class="hym-msg">
       찬미가 가사 자료가 이 기기 앱 안에 없습니다.<br>
@@ -164,7 +189,7 @@ const Hymnal = (() => {
            <span class="hym-acts">
              ${favBtnHtml(c)}
              <button data-c="${c}" data-m="lyrics">가사</button>
-             <button data-c="${c}" data-m="score">악보</button>
+             ${_scoreId ? `<button data-c="${c}" data-m="score">악보</button>` : ""}
            </span>
          </div>`).join("");
       if (center && last && !q && !_favView) centerOn(body, last);
@@ -221,6 +246,7 @@ const Hymnal = (() => {
     _cur = chapter;
     saveLast(chapter);
     _mode = mode || _mode || "lyrics";
+    if (!_scoreId) _mode = "lyrics";        // 이 책에는 악보가 없다 — 다른 책의 악보를 번호로 보이지 않는다
     const isScore = _mode === "score";
     const ov = $("#hymnal-detail"); if (!ov) return;
     ov.classList.add("show");
@@ -238,6 +264,7 @@ const Hymnal = (() => {
       $("#hymd-prev").disabled = chapter <= 1;
       $("#hymd-next").disabled = chapter >= maxC;
       const mb = $("#hymd-mode");
+      mb.hidden = !_scoreId;
       mb.textContent = isScore ? "📄" : "🎼";
       mb.title = isScore ? "가사 보기" : "악보 보기";
 
@@ -442,9 +469,8 @@ const Hymnal = (() => {
   function unlockOrientation() { try { const o = screen.orientation; if (o && o.unlock) o.unlock(); } catch (e) {} }
 
   async function scoreUrl(chapter) {
-    const imgs = await listScores();
-    if (!imgs.length) return null;
-    const id = imgs[0].id;
+    const id = _scoreId;                    // 고른 가사 책에 맞는 악보만(v5.44.1)
+    if (!id) return null;
     if (!(await ensureJSZip())) return null;
     try {
       let zip = _zips[id];
@@ -1051,6 +1077,7 @@ const Hymnal = (() => {
     const p = $("#hymd-prev");       if (p) p.addEventListener("click", () => step(-1));
     const n = $("#hymd-next");       if (n) n.addEventListener("click", () => step(1));
     const m = $("#hymd-mode");       if (m) m.addEventListener("click", toggleMode);
+    const bk = $("#hym-book");       if (bk) bk.addEventListener("change", () => chooseBook(bk.value));
     const hf = $("#hymd-fav");       if (hf) hf.addEventListener("click", () => { toggleFav(_cur); syncDetailStar(_cur); });
     const fv = $("#hym-favview-btn"); if (fv) fv.addEventListener("click", () => setFavView(!_favView));
     document.querySelectorAll("#hym-fav-sort [data-sort]").forEach(b => b.addEventListener("click", () => {

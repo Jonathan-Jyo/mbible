@@ -162,12 +162,15 @@ const DatasetImport = (() => {
   const loadMtimes = () => { try { return JSON.parse(localStorage.getItem(LS_MTIME) || "{}"); } catch (e) { return {}; } };
   const saveMtimes = (m) => { try { localStorage.setItem(LS_MTIME, JSON.stringify(m)); } catch (e) {} };
   const recordMtime = (id, mtime) => { const m = loadMtimes(); m[id] = mtime || 0; saveMtimes(m); };
-  // 같은 이름이 이미 있으면 **더 새것일 때만** 갈아 끼운다. 그래서 재인식을
+  const forgetMtime = (id) => { const m = loadMtimes(); delete m[id]; saveMtimes(m); };
+  // 같은 이름·**같은 날짜**의 파일이 이미 들어 있으면 건너뛴다. 그래서 재인식을
   // 몇 번 눌러도 탈이 없고, 두 번째부터는 건너뛰어 빠르다.
+  // 날짜가 다르면 더 옛 날짜여도 갈아 끼운다(v5.44.1) — 예전에는 「더 새것일 때만」이라, 날짜를 지닌 채
+  // 복사한 다른 판(옛 날짜)으로 바꿔 넣으면 재등록이 「이미 최신」으로 건너뛰었다
   async function isOlderDuplicate(id, mtime) {
     if (!mtime) return false;                        // 날짜를 모르면 받아들인다
     const prev = loadMtimes()[id];
-    if (!prev || mtime > prev) return false;
+    if (!prev || mtime !== prev) return false;
     return await BdbStore.has(id);
   }
   const PREFIX = { dct: "dct:", hym: "hym:", cmt: "cmt:", org: "org:", bdb: "bdb:", egw: "egw:" };
@@ -481,13 +484,35 @@ const DatasetImport = (() => {
     if (!m || !mtime) return false;
     const id = EXT_ID[m[1].toLowerCase()] + nm.replace(DB_EXT, "");
     const prev = loadMtimes()[id];
-    if (!prev || mtime > prev) return false;
+    if (!prev || mtime !== prev) return false;      // 날짜가 다르면 바뀐 파일 — 다시 들인다(v5.44.1)
     try { return await BdbStore.has(id); } catch (e) { return false; }
+  }
+
+  // 폴더에서 사라진 자료 — 앱 안 자료 id 가운데 tojesus 폴더에 같은 이름의 파일이 없는 것(v5.44.1, 대표 지시
+  // 「재등록은 폴더에서 사라진 자료를 앱에서 빼야 한다」). 종류를 짐작하지 않고 **이름**으로만 견준다 —
+  // 내용으로 종류를 정하는 파일(.bdb 안의 주석 등)을 잘못 「없음」으로 보아 지우는 일이 없게.
+  // 악보 묶음(hymimg:)만 .cmp 와, 나머지는 .cmp 가 아닌 자료 파일과 견준다. 모르는 종류의 id 는 건드리지 않는다
+  //   appIds: ["hym:찬미가", …] · filePaths: 폴더의 파일 경로(구역/…/이름.확장자)
+  const KNOWN_PREFIX = new Set(Object.values(EXT_ID));
+  function goneDatasets(appIds, filePaths) {
+    const have = new Set(), haveImg = new Set();
+    for (const p of filePaths || []) {
+      const nm = fixName(String(p).split("/").pop());
+      const m = nm.match(DB_EXT);
+      if (!m) continue;
+      (m[1].toLowerCase() === "cmp" ? haveImg : have).add(nm.replace(DB_EXT, ""));
+    }
+    return (appIds || []).filter(id => {
+      const s = String(id), i = s.indexOf(":");
+      if (i < 0 || !KNOWN_PREFIX.has(s.slice(0, i + 1))) return false;
+      const name = fixName(s.slice(i + 1));
+      return s.startsWith("hymimg:") ? !haveImg.has(name) : !have.has(name);
+    });
   }
 
   return { isJunk, fixName, isZip, unzip, sniff, looksLikePack, addPack,
            storeDb, run, summarize, initSql, DB_EXT, AUDIO_EXT,
            canExtract, extractToFolder,
-           AREAS, AREA_KEYS, EGW_LANGS, placeEntry, destForAsk, isUpToDate };
+           AREAS, AREA_KEYS, EGW_LANGS, placeEntry, destForAsk, isUpToDate, goneDatasets, forgetMtime };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = DatasetImport;

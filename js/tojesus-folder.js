@@ -191,7 +191,7 @@ const Tojesus = (() => {
       else if (!(seg.length === 1 && /\.(md|txt|json)$/i.test(f.path))) stray.push(f.path);
     }
     const rep = { at: Date.now(), where: st.where, path: st.path, way: st.way, cut: !!sc.cut, stray,
-      db: { added: 0, same: 0, failed: [] }, packs: 0, hymn: null, praise: {}, audio: {}, inbox: [], quota: false };
+      db: { added: 0, same: 0, failed: [], gone: [] }, packs: 0, hymn: null, praise: {}, audio: {}, inbox: [], quota: false };
 
     // ① 자료 → 앱 안으로(새것만). 날짜로 먼저 견주어 같은 것은 읽지도 않는다
     // 소형폰 판(mini)은 이 단계를 건너뛴다 — 성경·찬미가 자료를 쓰지 않고, 들일 때 파일 전체를 읽는다(v4.34.0)
@@ -212,6 +212,14 @@ const Tojesus = (() => {
         if (/quota|exceeded|space/i.test(m)) rep.quota = true;
         rep.db.failed.push(`${leaf} — ${(e && e.message) || e}`);
       }
+    }
+    // ①-2 폴더에서 사라진 자료 — 앱 안에만 남은 것을 고른다(뺄지는 다 끝난 뒤 묻는다, v5.44.1).
+    //   폴더에 자료 파일이 하나도 없으면 고르지 않는다 — SD카드가 빠졌거나 다른 tojesus 를 잡은 것일 수 있다(찬양 🚫 과 같은 조심)
+    if (!window.MINI_EDITION && !sc.cut && dbFiles.length && typeof BdbStore !== "undefined") {
+      try {
+        const appList = BdbStore.verify ? await BdbStore.verify() : await BdbStore.list();
+        rep.db.gone = D().goneDatasets(appList.map(x => x.id), dbFiles.map(f => f.path));
+      } catch (e) { console.warn("[재등록] 사라진 자료를 고르지 못했습니다", e); }
     }
     // ② 찬미가 — 주소록은 앱 안으로, 음원은 폴더째 연결
     for (const f of by.sdahymnal.filter(x => /\.json$/i.test(x.path))) {
@@ -429,6 +437,7 @@ const TojesusUI = (() => {
     if (r.hymn && r.hymn.mr != null) bits.push(`찬미가 반주 ${r.hymn.mr} · 찬양 ${r.hymn.song}`);
     if (r.praise.fresh) bits.push(`찬양 새 곡 ${r.praise.fresh}`);
     if (r.praise.gone) bits.push(`🚫 찬양 원본 없음 ${r.praise.gone}`);
+    if (r.db.gone && r.db.gone.length) bits.push(`폴더에 없는 자료 ${r.db.gone.length}`);
     if (r.hymnCleared) bits.push("이 기기에 없는 찬미가 음원 목록을 비움");
     if (r.praiseParts) bits.push(`모으다 끊긴 임시 파일 ${r.praiseParts}개 치움`);
     if (r.attach) bits.push(r.attach.noAccess ? "옛 첨부 폴더(문서/항상예수께로)는 「모든 파일 접근」이 없어 못 옮김"
@@ -453,6 +462,7 @@ const TojesusUI = (() => {
       if (r.stray.length) notes.push(`구역 폴더 밖에 있는 파일 ${r.stray.length}개 — 읽지 않았습니다:\n` + r.stray.slice(0, 5).map(x => "· " + x).join("\n"));
       if (r.cut) notes.push("파일이 너무 많아 앞부분만 훑었습니다.");
       if (notes.length) alert(notes.join("\n\n"));
+      await askDropDb(r);
       await askDropPraise(r);
       if (r.inbox.length && !afterZips && confirm(`받은 압축(_inbox)이 ${r.inbox.length}개 있습니다:\n\n` +
           r.inbox.map(z => `· ${z.name} ${mb(z.size)}`).join("\n") + "\n\n지금 풀어 넣을까요?")) {
@@ -472,6 +482,28 @@ const TojesusUI = (() => {
   //   ① 같은 제목의 들을 수 있는 곡이 따로 있는 🚫 줄(다른 기기 백업을 합치며 생긴 두 벌) — 늘 묻는다
   //   ② 그 밖의 원본 없는 곡 — 이 기기 praise 칸에 곡이 있을 때만 묻는다.
   //      칸이 비었으면 SD카드가 빠졌거나 다른 폴더를 잡은 것일 수 있다 — 그때 1511곡을 지우면 안 된다
+  // 폴더에서 사라진 자료(성경·주석·찬미가 가사·악보·화잇 등)를 앱에서도 뺄지 묻는다(v5.44.1, 대표 지시).
+  //   찬양 🚫 처럼 이름을 보이고 묻는다 — tojesus 폴더의 파일은 건드리지 않는다. 뺀 자료는 그 파일을 다시 넣고 재등록하면 돌아온다
+  async function askDropDb(r) {
+    const gone = (r.db && r.db.gone) || [];
+    if (!gone.length || typeof BdbStore === "undefined") return;
+    const LIST_MAX = 12;
+    const names = gone.map(id => {
+      const s = String(id), i = s.indexOf(":");
+      const kind = { "bdb:": "성경", "cmt:": "주석", "org:": "원어", "dct:": "사전", "hym:": "찬송 가사", "hymimg:": "찬송 악보", "egw:": "화잇" }[s.slice(0, i + 1)] || "";
+      return `· ${s.slice(i + 1)}${kind ? ` (${kind})` : ""}`;
+    });
+    if (!confirm(`tojesus 폴더에는 없고 앱 안에만 남은 자료가 ${gone.length}개 있습니다:\n\n` +
+        names.slice(0, LIST_MAX).join("\n") + (gone.length > LIST_MAX ? `\n… 외 ${gone.length - LIST_MAX}개` : "") +
+        "\n\n폴더에서 지웠거나 바꾼 자료입니다. 앱에서도 뺄까요?\n(폴더의 파일은 건드리지 않습니다 — 다시 넣고 재등록하면 돌아옵니다)\n\n[취소]를 누르면 그대로 둡니다.")) return;
+    let n = 0;
+    for (const id of gone) {
+      try { await BdbStore.remove(id); DatasetImport.forgetMtime(id); n++; }
+      catch (e) { console.warn("[재등록] 자료를 빼지 못했습니다", id, e); }
+    }
+    say(`폴더에 없는 자료 ${n}개를 앱에서 뺐습니다`);
+  }
+
   async function askDropPraise(r) {
     if (typeof PraiseStore === "undefined" || !r.praise) return;
     const twins = r.praise.twinIds || [];
