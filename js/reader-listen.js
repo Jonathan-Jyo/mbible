@@ -86,10 +86,15 @@
     LS: ["화잇 자서전", "Life Sketches"], SL: ["성화의 생애", "The Sanctified Life"], GW: ["복음의 일꾼", "Gospel Workers"]
   };
 
-  // 화면을 열 때 tojesus 가 연결되어 있으면 👂 단추들이 보이게(body.can-listen)
+  // 화면을 열 때 tojesus 가 연결되어 있고 오디오 자료가 있으면 👂 단추들이 보이게(body.can-listen)
   async function init() {
     if (!T()) return;
-    try { const st = await T().status(); if (st.linked && st.ok) document.body.classList.add("can-listen"); }
+    try {
+      const st = await T().status();
+      if (!st.linked || !st.ok) return;
+      const hasAudio = (sub) => T().scan({ sub }).then(r => (r.files || []).some(f => TjAudio.AUDIO_EXT.test(f.path))).catch(() => false);
+      if (await hasAudio("audiobible") || await hasAudio("audioegw")) document.body.classList.add("can-listen");
+    }
     catch (e) { console.warn("[그 장 듣기] tojesus 연결을 확인하지 못했습니다", e); }
   }
   document.addEventListener("DOMContentLoaded", init);

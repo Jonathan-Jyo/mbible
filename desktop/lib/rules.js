@@ -4,6 +4,9 @@
 //   안드로이드의 TojesusLink.safeRel · TojesusMedia 와 같은 약속을 지킨다(웹 쪽은 두 판을 가리지 않는다)
 // ─────────────────────────────────────────────────────────────────────
 
+const fsp = require("node:fs/promises");
+const path = require("node:path");
+
 const AUDIO_EXT = /\.(mp3|m4a|m4b|aac|ogg|opus|wav|flac)$/i;   // js/tj-audio.js 와 같다
 const SEG_MAX = 200;
 
@@ -46,4 +49,24 @@ function mimeOf(name) {
   return (m && MIME[m[1].toLowerCase()]) || "application/octet-stream";
 }
 
-module.exports = { safeRel, parseRange, mimeOf, AUDIO_EXT };
+/**
+ * baseDir 아래 segs 경로의 실제 자리 · 없으면 null.
+ * scan 은 이름을 모은 꼴(NFC)로 돌려주는데, 맥에서 옮긴 파일은 디스크에 자모 분리(NFD)로 남아 있다.
+ * 맥 저장소는 두 꼴을 같게 보지만 윈도우(NTFS)는 다른 이름으로 보아 「없는 파일」이 된다 — 마디마다 NFC 로 견주어 찾는다
+ */
+async function resolveNfc(baseDir, segs) {
+  let cur = baseDir;
+  for (const s of segs) {
+    const direct = path.join(cur, s);
+    try { await fsp.access(direct); cur = direct; continue; } catch (e) { /* 그 꼴로는 없다 */ }
+    let names;
+    try { names = await fsp.readdir(cur); } catch (e) { return null; }
+    const want = String(s).normalize("NFC");
+    const hit = names.find(n => n.normalize("NFC") === want);
+    if (!hit) return null;
+    cur = path.join(cur, hit);
+  }
+  return cur;
+}
+
+module.exports = { safeRel, parseRange, mimeOf, AUDIO_EXT, resolveNfc };

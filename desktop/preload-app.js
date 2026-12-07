@@ -12,12 +12,22 @@ const call = (ch) => (o) => ipcRenderer.invoke(ch, o || {});
 const noListener = () => Promise.resolve({ remove() {} });
 
 const TJ = ["status", "findDefault", "forget", "scan", "ensureDirs", "allFilesStatus", "requestAllFiles", "pick",
-  "openRead", "readNext", "closeRead", "praiseWriteBegin", "praiseWriteChunk", "praiseWriteEnd", "praiseWriteAbort",
+  "openRead", "readNext", "closeRead", "pickFiles", "addFileLinks", "removeFileLink", "listFileLinks",
+  "pickFolderLink", "addFolderLink", "removeFolderLink", "listFolderLinks",
+  "importPick", "importCopy", "importStop",
+  "praiseWriteBegin", "praiseWriteChunk", "praiseWriteEnd", "praiseWriteAbort",
   "pickZip", "zipList", "zipExtract", "cancelExtract", "deleteDoc", "praiseCopy", "attachMigrate", "praiseDropPart"];
 const HT = ["adopt", "saved", "forget", "list", "uri", "pick", "read", "openRead", "readNext", "closeRead"];
 
 const TojesusFolder = Object.fromEntries(TJ.map(m => [m, call("tj:" + m)]));
-TojesusFolder.addListener = noListener;          // zipProgress — 맥 판에는 압축 넣기가 없다
+// zipProgress 는 맥·데스크톱 판에 없다 · importProgress — 자료 넣기(파일 메뉴)의 복사 진행
+const importListeners = new Set();
+ipcRenderer.on("tj:importProgress", (_e, p) => { for (const fn of importListeners) { try { fn(p); } catch (err) { console.error(err); } } });
+TojesusFolder.addListener = (ev, fn) => {
+  if (ev !== "importProgress") return noListener();
+  importListeners.add(fn);
+  return Promise.resolve({ remove() { importListeners.delete(fn); } });
+};
 const HymnTree = Object.fromEntries(HT.map(m => [m, call("ht:" + m)]));
 
 const engineListeners = new Set();
@@ -41,3 +51,18 @@ contextBridge.exposeInMainWorld("Capacitor", {
   Plugins: { TojesusFolder, HymnTree, BgPlay, AppExit: { exit: call("app:exit") } }
 });
 contextBridge.exposeInMainWorld("DESKTOP_EDITION", true);
+
+// 메뉴 명령 → 웹 화면에 전달 (도구 메뉴, 단축키)
+const menuListeners = new Map();
+for (const ch of ["open-concordance", "open-strong-dict", "open-parallel", "open-search", "layout-save", "layout-open"]) {
+  ipcRenderer.on(ch, () => { const fn = menuListeners.get(ch); if (fn) fn(); });
+}
+// 돌려주는 값이 없어야 한다 — Map.set 이 돌려주는 Map 은 화면 쪽으로 넘길 수 없어(contextBridge 복제 실패)
+// 첫 등록 뒤 예외가 나 나머지 메뉴 명령(원어사전·역본대조·검색 등)이 하나도 등록되지 않았다
+contextBridge.exposeInMainWorld("desktopMenu", {
+  on: (ch, fn) => { menuListeners.set(ch, fn); },
+  off: (ch) => { menuListeners.delete(ch); }
+});
+
+// 작업 표시줄 진행 표시
+contextBridge.exposeInMainWorld("desktopProgress", (ratio) => ipcRenderer.send("app:progress", ratio));

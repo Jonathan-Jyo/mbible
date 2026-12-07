@@ -6,7 +6,7 @@
 //   · 웹이 부르는 「네이티브」 손발은 IPC 로 받는다 — tj:* (TojesusFolder) · ht:* (HymnTree) · bg:* · app:exit
 //   설계: docs/superpowers/specs/2026-11-30-desktop-mac-design.md
 // ─────────────────────────────────────────────────────────────────────
-const { app, BrowserWindow, protocol, ipcMain, dialog, Menu, shell, screen } = require("electron");
+const { app, BrowserWindow, protocol, ipcMain, dialog, Menu, shell, screen, session, Tray, nativeImage } = require("electron");
 const { initialBounds, MIN_W, MIN_H } = require("./lib/window-state.js");
 const { linkTarget } = require("./lib/links.js");
 const fs = require("node:fs");
@@ -17,6 +17,8 @@ const { createTojesus } = require("./lib/tojesus.js");
 const { createHymnTree } = require("./lib/hymn-tree.js");
 const { createRelay } = require("./lib/engine-relay.js");
 
+app.commandLine.appendSwitch("enable-features", "StorageAccessAPI");
+
 const SMOKE = process.argv.includes("--smoke");
 const E2E = process.argv.includes("--e2e");
 // 시험 때 대표 기억(설정·저장소)을 건드리지 않게 따로 쓰는 자리
@@ -24,6 +26,16 @@ if (process.env.DESKTOP_USER_DATA) app.setPath("userData", process.env.DESKTOP_U
 // 개발 실행(npx electron .)은 설치본과 다른 폴더에 — 같은 이름(package.json name)이라 같은 폴더를 써서,
 // 시험이 대표 기록(형광펜·기도·찬양)과 한 저장소를 나눠 썼다(2026-11-30 찾음)
 else if (!app.isPackaged) app.setPath("userData", path.join(app.getPath("appData"), app.getName() + "-dev"));
+// 하나만 띄운다 — ✕ 는 트레이로 숨기므로 아이콘을 또 누르기 쉽다. 둘째가 뜨면 같은 저장소(IndexedDB·localStorage)를
+// 첫째가 잠그고 있어 둘째에는 기록이 텅 빈 것처럼 보이고(처음 안내문이 뜬다) 자료 들이기는 Internal error 가 난다(2026-12-07 재현).
+// 둘째는 곧바로 끝나고 첫째 창을 앞으로 가져온다. 저장 폴더(userData)를 정한 뒤에 잠가야 폴더마다 따로 잠긴다
+const SINGLE = SMOKE || E2E || app.requestSingleInstanceLock();
+if (!SINGLE) app.quit();
+app.on("second-instance", () => {
+  if (!mainWin || mainWin.isDestroyed()) return;
+  if (mainWin.isMinimized()) mainWin.restore();
+  mainWin.show(); mainWin.focus();
+});
 const START = "app://local/index.html";
 const ENGINE = "app://local/player.html";
 const WWW = path.join(__dirname, "www");
@@ -48,21 +60,34 @@ function createStore(file) {
   };
 }
 
-// tojesus 를 찾아볼 자리 — 홈 · 다운로드 · 문서 · 바탕화면 · 구글 드라이브(맥) 맨 위
+// tojesus 를 찾아볼 자리 — 홈 · 다운로드 · 문서 · 바탕화면 · 구글 드라이브(맥) · OneDrive·드라이브 문자(윈도우)
 function candidates() {
   const home = os.homedir();
   const out = [home, "Downloads", "Documents", "Desktop"].map(d => (d === home ? d : path.join(home, d)));
-  const cloud = path.join(home, "Library", "CloudStorage");
-  try {
-    for (const d of fs.readdirSync(cloud)) {
-      if (!d.startsWith("GoogleDrive-")) continue;
-      for (const sub of fs.readdirSync(path.join(cloud, d))) out.push(path.join(cloud, d, sub));
+  if (process.platform === "win32") {
+    // OneDrive
+    const od = process.env.OneDrive || path.join(home, "OneDrive");
+    try { if (fs.statSync(od).isDirectory()) out.push(od); } catch (e) { /* OneDrive 없음 */ }
+    // Google Drive — 마운트 드라이브 문자 찾기
+    for (const letter of "DEFGHIJKLMNOPQRSTUVWXYZ") {
+      const root = letter + ":\\";
+      try { if (fs.statSync(root).isDirectory()) out.push(root); } catch (e) { /* 없는 드라이브 */ }
     }
-  } catch (e) { /* 구글 드라이브가 없다 */ }
+  } else {
+    // 맥 — 구글 드라이브(CloudStorage)
+    const cloud = path.join(home, "Library", "CloudStorage");
+    try {
+      for (const d of fs.readdirSync(cloud)) {
+        if (!d.startsWith("GoogleDrive-")) continue;
+        for (const sub of fs.readdirSync(path.join(cloud, d))) out.push(path.join(cloud, d, sub));
+      }
+    } catch (e) { /* 구글 드라이브가 없다 */ }
+  }
   return out;
 }
 
-let mainWin = null, engineWin = null, tj = null, ht = null, store = null;
+let mainWin = null, engineWin = null, tj = null, ht = null, store = null, tray = null;
+const picked = new Map();            // 「자료 넣기」에서 고른 PDF·epub — 표 → 절대 경로(app://local/_pick_/<표>)
 const WIN_KEY = "window";            // 주 창의 크기·자리 기억 { x, y, width, height, maximized }
 const relay = createRelay((js) => {
   if (engineWin && !engineWin.isDestroyed()) engineWin.webContents.executeJavaScript(js).catch(e => console.error("[desktop] 엔진 명령 실패", e));
@@ -70,11 +95,14 @@ const relay = createRelay((js) => {
 
 function wireIpc() {
   const TJ_METHODS = ["status", "findDefault", "forget", "scan", "ensureDirs", "allFilesStatus", "requestAllFiles",
-    "openRead", "readNext", "closeRead", "praiseWriteBegin", "praiseWriteChunk", "praiseWriteEnd", "praiseWriteAbort",
+    "openRead", "readNext", "closeRead", "addFileLinks", "removeFileLink", "listFileLinks",
+    "addFolderLink", "removeFolderLink", "listFolderLinks",
+    "praiseWriteBegin", "praiseWriteChunk", "praiseWriteEnd", "praiseWriteAbort",
     "pickZip", "zipList", "zipExtract", "cancelExtract", "deleteDoc", "praiseCopy", "attachMigrate", "praiseDropPart"];
   // 둘째 인자 = 부른 화면 — 그 화면이 바뀌거나 닫히면 열어 둔 조각 읽기·쓰기를 닫는다(releaseOwner)
   for (const m of TJ_METHODS) ipcMain.handle("tj:" + m, (e, o) => tj[m](o || {}, e.sender.id));
   ipcMain.handle("tj:pick", async () => {
+    if (mainWin && !mainWin.isDestroyed()) { mainWin.show(); mainWin.focus(); }
     const r = await dialog.showOpenDialog(mainWin, {
       title: "tojesus 폴더 고르기", buttonLabel: "이 폴더로",
       message: "tojesus 폴더를 고르세요. 그 위 폴더를 고르면 안에서 찾거나 만듭니다.",
@@ -83,6 +111,58 @@ function wireIpc() {
     if (r.canceled || !r.filePaths.length) return { ok: false };
     return tj.link(r.filePaths[0]);
   });
+  ipcMain.handle("tj:pickFiles", async () => {
+    if (mainWin && !mainWin.isDestroyed()) { mainWin.show(); mainWin.focus(); }
+    const r = await dialog.showOpenDialog(mainWin, {
+      title: "자료 파일 위치 등록", buttonLabel: "등록",
+      properties: ["openFile", "multiSelections"],
+      filters: [
+        { name: "성경 자료", extensions: ["bdb", "sdb", "cdb", "dct", "hdb", "cmp", "wdb", "rdb", "epub", "pdf"] },
+        { name: "모든 파일", extensions: ["*"] }
+      ]
+    });
+    if (r.canceled || !r.filePaths.length) return { ok: false };
+    return tj.addFileLinks({ paths: r.filePaths });
+  });
+  ipcMain.handle("tj:pickFolderLink", async (_e, o) => {
+    const target = (o && o.target) || "";
+    const labels = { bethlehem: "성경(베들레헴)", audiobible: "성경 오디오", ebooks: "예언의신·참고도서",
+      audioegw: "예언의신 오디오", sdahymnal: "찬미가 반주·찬양", praise: "찬양 앨범",
+      audiosermon: "설교·오디오북", attach: "기록 첨부" };
+    const label = labels[target] || target;
+    if (mainWin && !mainWin.isDestroyed()) { mainWin.show(); mainWin.focus(); }
+    const r = await dialog.showOpenDialog(mainWin, {
+      title: `${label} 폴더 연결`, buttonLabel: "이 폴더로",
+      message: `${label} 구역에 연결할 폴더를 고르세요.`,
+      properties: ["openDirectory"]
+    });
+    if (r.canceled || !r.filePaths.length) return { ok: false };
+    return tj.addFolderLink({ abs: r.filePaths[0], target });
+  });
+  // 파일 › tojesus로 자료 넣기 — 고르기(파일 여럿 · 폴더) → 화면이 행선지를 정해 → 복사
+  ipcMain.handle("tj:importPick", async (_e, o) => {
+    const folder = o && o.mode === "folder";
+    if (mainWin && !mainWin.isDestroyed()) { mainWin.show(); mainWin.focus(); }
+    const r = await dialog.showOpenDialog(mainWin, folder
+      ? { title: "tojesus에 넣을 폴더 고르기", buttonLabel: "이 폴더로", properties: ["openDirectory"] }
+      : { title: "tojesus에 넣을 파일 고르기", buttonLabel: "고르기", properties: ["openFile", "multiSelections"],
+          filters: [
+            { name: "성경 자료·책·음원", extensions: ["bdb", "sdb", "cdb", "dct", "hdb", "cmp", "wdb", "rdb", "epub", "pdf", "json", "zip", "mp3", "m4a", "m4b", "aac", "ogg", "opus", "wav", "flac"] },
+            { name: "모든 파일", extensions: ["*"] }
+          ] });
+    if (r.canceled || !r.filePaths.length) return { ok: false };
+    const got = folder ? await tj.importWalk(r.filePaths[0]) : await tj.importFiles(r.filePaths);
+    // 참고도서 후보(PDF·epub)에는 읽기 주소를 단다 — 화면이 판정할 때 그 파일만 조각으로 읽는다(app://local/_pick_/…)
+    for (const f of got.files) {
+      if (!/\.(pdf|epub)$/i.test(f.abs)) continue;
+      const tok = require("node:crypto").randomBytes(12).toString("hex");
+      picked.set(tok, f.abs);
+      f.url = `app://local/_pick_/${tok}/${encodeURIComponent(path.basename(f.abs))}`;
+    }
+    return { ok: true, ...got };
+  });
+  ipcMain.handle("tj:importCopy", (e, o) => tj.importCopy(o || {}, (p) => { if (!e.sender.isDestroyed()) e.sender.send("tj:importProgress", p); }));
+  ipcMain.handle("tj:importStop", () => tj.importStop());
   for (const m of ["adopt", "saved", "forget", "list", "uri", "pick", "read", "openRead", "readNext", "closeRead"]) {
     ipcMain.handle("ht:" + m, (_e, o) => ht[m](o || {}));
   }
@@ -93,6 +173,9 @@ function wireIpc() {
     for (const w of BrowserWindow.getAllWindows()) if (w !== engineWin && !w.isDestroyed()) w.webContents.send("bg:state", st);
   });
   ipcMain.handle("app:exit", () => { setImmediate(() => app.quit()); return {}; });
+  ipcMain.on("app:progress", (_e, ratio) => {
+    if (mainWin && !mainWin.isDestroyed()) mainWin.setProgressBar(ratio < 0 ? -1 : ratio);
+  });
 }
 
 let quitting = false;
@@ -176,6 +259,17 @@ function createMain() {
     if (!det || (det.isMainFrame && !det.isSameDocument)) release();
   });
   mainWin.webContents.on("destroyed", release);
+  mainWin.on("close", (e) => {
+    if (process.platform === "win32" && !quitting) {
+      e.preventDefault();
+      mainWin.hide();
+      if (!store.get("trayNotified")) {
+        tray && tray.displayBalloon({ title: "항상예수께로", content: "트레이에서 계속 실행됩니다" });
+        store.set("trayNotified", true);
+      }
+      return;
+    }
+  });
   mainWin.on("closed", () => {
     mainWin = null;
     if (engineWin && !engineWin.isDestroyed()) engineWin.destroy();
@@ -186,17 +280,113 @@ function createMain() {
   mainWin.loadURL(START);
 }
 
+// 메뉴에서 화면을 옮긴다(첫화면 설정 탭 · 자료 넣기 · 도움말 등)
+function goPage(page) {
+  if (!mainWin || mainWin.isDestroyed()) return;
+  mainWin.show(); mainWin.focus();
+  mainWin.loadURL("app://local/" + page).catch(e => console.error("[desktop] 화면을 열지 못했습니다", page, e));
+}
+// 성경 읽기 화면에서만 되는 명령(콘코던스·역본대조·창 설정) — 다른 화면이면 성경 읽기로 옮긴 뒤 보낸다
+function onReader(ch) {
+  if (!mainWin || mainWin.isDestroyed()) return;
+  mainWin.show(); mainWin.focus();
+  const wc = mainWin.webContents;
+  if (/\/reader\.html(\?|#|$)/.test(wc.getURL())) { wc.send(ch); return; }
+  wc.once("did-finish-load", () => setTimeout(() => { if (!wc.isDestroyed()) wc.send(ch); }, 900));   // desktop-panels.js 가 늦게 실린다
+  mainWin.loadURL("app://local/reader.html").catch(e => console.error("[desktop] 성경 읽기를 열지 못했습니다", e));
+}
+function openTojesusFolder() {
+  const d = tj && tj.dir();
+  if (d) { shell.openPath(d).then(err => { if (err) dialog.showErrorBox("tojesus 폴더", err); }); return; }
+  dialog.showMessageBox(mainWin, { type: "info", title: "tojesus 폴더", message: "tojesus 폴더가 아직 연결되어 있지 않습니다.",
+    detail: "파일 › 파일관리(tojesus 자료 폴더)에서 연결하세요.", buttons: ["파일관리 열기", "닫기"], defaultId: 0, cancelId: 1 })
+    .then(r => { if (r.response === 0) goPage("index.html?set=file"); });
+}
+function showAbout() {
+  const r = dialog.showMessageBox(mainWin, {
+    type: "info", title: "항상예수께로 정보",
+    message: `항상예수께로 v${APP_VER || "?"}`,
+    detail: `${process.platform === "darwin" ? "맥" : "윈도우"} 데스크톱 판\n\n만든 이  Jonathan Jyo\n문의  imotungi@gmail.com\n\n` +
+      `Electron ${process.versions.electron} · Chrome ${process.versions.chrome}\n앱 데이터 폴더  ${app.getPath("userData")}`,
+    buttons: ["확인", "앱 데이터 폴더 열기"], defaultId: 0, cancelId: 0
+  });
+  r.then(x => { if (x.response === 1) shell.openPath(app.getPath("userData")); });
+}
+
 function buildMenu() {
+  const isMac = process.platform === "darwin";
   const template = [
-    { label: app.name, submenu: [{ role: "about", label: "항상예수께로에 대하여" }, { type: "separator" }, { role: "quit", label: "항상예수께로 끝내기" }] },
-    { label: "편집", submenu: [{ role: "undo", label: "실행 취소" }, { role: "redo", label: "다시 실행" }, { type: "separator" },
-      { role: "cut", label: "잘라내기" }, { role: "copy", label: "복사" }, { role: "paste", label: "붙여넣기" }, { role: "selectAll", label: "전체 선택" }] },
-    { label: "보기", submenu: [{ role: "reload", label: "다시 읽기" }, { role: "resetZoom", label: "실제 크기" },
-      { role: "zoomIn", label: "확대" }, { role: "zoomOut", label: "축소" }, { type: "separator" }, { role: "togglefullscreen", label: "전체 화면" },
-      { role: "toggleDevTools", label: "개발자 도구", accelerator: "Alt+CommandOrControl+I", visible: false }] },
-    { label: "창", submenu: [{ role: "minimize", label: "최소화" }, { role: "close", label: "닫기" }] }
+    ...(isMac ? [{ label: app.name, submenu: [
+      { role: "about", label: "항상예수께로에 대하여" }, { type: "separator" },
+      { role: "quit", label: "항상예수께로 끝내기" }
+    ] }] : []),
+    { label: "파일", submenu: [
+      { label: "📥 tojesus로 자료 넣기…", click: () => goPage("tojesus-import.html") },
+      { label: "🔄 자료 재등록", click: () => goPage("index.html?set=file&rereg=1") },
+      { label: isMac ? "📂 tojesus 폴더 열기(Finder)" : "📂 tojesus 폴더 열기(탐색기)", click: openTojesusFolder },
+      { type: "separator" },
+      { label: "⚙ 전체 설정…", accelerator: "CmdOrCtrl+,", click: () => goPage("index.html?set=user") },
+      { label: "🗂 파일관리(tojesus 자료 폴더)…", click: () => goPage("index.html?set=file") },
+      { label: "📦 백업·복원…", click: () => goPage("index.html?set=bak") },
+      { type: "separator" },
+      { label: "💾 창 설정 저장…", accelerator: "CmdOrCtrl+Shift+S", click: () => onReader("layout-save") },
+      { label: "📂 창 설정 불러오기…", accelerator: "CmdOrCtrl+Shift+O", click: () => onReader("layout-open") },
+      ...(isMac ? [] : [{ type: "separator" }, { role: "quit", label: "끝내기", accelerator: "Alt+F4" }])
+    ] },
+    { label: "편집", submenu: [
+      { role: "undo", label: "실행 취소" }, { role: "redo", label: "다시 실행" }, { type: "separator" },
+      { role: "cut", label: "잘라내기" }, { role: "copy", label: "복사" }, { role: "paste", label: "붙여넣기" }, { role: "selectAll", label: "전체 선택" }
+    ] },
+    { label: "보기", submenu: [
+      { role: "reload", label: "다시 읽기" }, { role: "resetZoom", label: "실제 크기" },
+      { role: "zoomIn", label: "확대" }, { role: "zoomOut", label: "축소" }, { type: "separator" },
+      { role: "togglefullscreen", label: "전체 화면" },
+      { role: "toggleDevTools", label: "개발자 도구", accelerator: "Alt+CommandOrControl+I", visible: false }
+    ] },
+    { label: "도구", submenu: [
+      { label: "📖 원어 성구 콘코던스", accelerator: "CmdOrCtrl+G", click: () => onReader("open-concordance") },
+      { type: "separator" },
+      { label: "원어사전", accelerator: "CmdOrCtrl+Shift+G", click: () => onReader("open-strong-dict") },
+      { label: "역본대조", accelerator: "CmdOrCtrl+P", click: () => onReader("open-parallel") },
+      { type: "separator" },
+      { label: "검색", accelerator: "CmdOrCtrl+F", click: () => onReader("open-search") }
+    ] },
+    { label: "창", submenu: [
+      { role: "minimize", label: "최소화" },
+      { label: "최대화 / 원래 크기", click: () => { if (mainWin) mainWin.isMaximized() ? mainWin.unmaximize() : mainWin.maximize(); } },
+      { type: "separator" },
+      { label: "💾 창 설정 저장…", click: () => onReader("layout-save") },
+      { label: "📂 창 설정 불러오기…", click: () => onReader("layout-open") },
+      { type: "separator" },
+      { role: "close", label: isMac ? "창 닫기" : "닫기(트레이로)" }
+    ] },
+    { label: "도움말", submenu: [
+      { label: "📘 사용 설명서", accelerator: "F1", click: () => goPage("help.html") },
+      { label: "🔑 단축키 모음", click: () => goPage("help.html#keys") },
+      { label: "📂 tojesus 폴더 배치 안내", click: () => goPage("help.html#tojesus") },
+      { type: "separator" },
+      { label: "🩺 기기 진단", click: () => goPage("diag.html") },
+      { label: "📧 문의 메일 보내기", click: () => shell.openExternal(`mailto:imotungi@gmail.com?subject=${encodeURIComponent(`항상예수께로 ${isMac ? "맥" : "윈도우"} v${APP_VER} 문의`)}`) },
+      { label: "📁 앱 데이터 폴더 열기", click: () => shell.openPath(app.getPath("userData")) },
+      { type: "separator" },
+      { label: "ℹ 항상예수께로 정보", click: showAbout }
+    ] }
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+// ── 시스템 트레이 (윈도우) ──
+function createTray() {
+  if (process.platform !== "win32") return;
+  const icon = nativeImage.createFromPath(path.join(__dirname, "build", "icon.png"));
+  tray = new Tray(icon.resize({ width: 16, height: 16 }));
+  tray.setToolTip("항상예수께로");
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: "열기", click: () => { if (mainWin) mainWin.show(); } },
+    { type: "separator" },
+    { label: "끝내기", click: () => { quitting = true; app.quit(); } }
+  ]));
+  tray.on("click", () => { if (mainWin) mainWin.show(); });
 }
 
 // ── 연기 시험(--smoke): 두 창이 제 모양으로 떴는지 보고 끝낸다 ──
@@ -214,7 +404,7 @@ async function smoke() {
     const lv = e.level != null ? e.level : e;   // Electron 판마다 모양이 다르다
     if (lv === "error" || lv === 3) errors.push(`${mainWin.webContents.getURL().split("/").pop()}: ${e.message || ""}`);
   });
-  for (const page of ["index.html", "reader.html", "key.html", "pray.html", "praise.html", "share.html", "journal.html", "listen.html", "diag.html"]) {
+  for (const page of ["index.html", "reader.html", "key.html", "pray.html", "praise.html", "share.html", "journal.html", "listen.html", "diag.html", "help.html", "tojesus-import.html"]) {
     await mainWin.loadURL("app://local/" + page).catch(err => errors.push(page + ": 열지 못함 " + err.message));
     await new Promise(r => setTimeout(r, 1500));
     // 맥에 없는 단추는 감춰져 있어야 한다(⏰ 찬양 알람)
@@ -232,12 +422,15 @@ async function smoke() {
 }
 
 app.whenReady().then(() => {
+  if (!SINGLE) return;   // 이미 떠 있는 앱이 있다 — 그쪽 창을 앞으로(second-instance) 하고 이쪽은 끝난다
+  session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(true));
   store = createStore(path.join(app.getPath("userData"), "desktop-settings.json"));
   tj = createTojesus({ store, candidates });
   ht = createHymnTree({ store, tojesusDir: () => tj.dir() });
-  protocol.handle("app", (req) => handle(req, { wwwDir: WWW, tojesusDir: () => tj.dir() }));
+  protocol.handle("app", (req) => handle(req, { wwwDir: WWW, tojesusDir: () => tj.dir(), pickedFile: (tok) => picked.get(tok) || null }));
   wireIpc();
   buildMenu();
+  createTray();
   createEngine();
   createMain();
   if (SMOKE) smoke().catch(e => { console.error(e); app.exit(1); });

@@ -415,6 +415,10 @@ const TojesusUI = (() => {
   const $ = (id) => document.getElementById(id);
   const esc = (t) => String(t == null ? "" : t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const mb = (n) => (n > 0 ? (n >= 1073741824 ? (n / 1073741824).toFixed(1) + "GB" : Math.max(1, Math.round(n / 1048576)) + "MB") : "");
+  const plugin = () => {
+    const C = window.Capacitor;
+    return (C && C.isNativePlatform && C.isNativePlatform() && C.Plugins && C.Plugins.TojesusFolder) || null;
+  };
   let busy = false;
 
   function say(m) { const el = $("tj-status"); if (el) el.textContent = m; }
@@ -432,11 +436,14 @@ const TojesusUI = (() => {
     const s = Tojesus.summary();
     const box = $("tj-areas");
     if (!box) return;
+    const flinkBtn = (a) => window.DESKTOP_EDITION && !a.legacy
+      ? ` <button class="tj-link tj-flink-btn" data-target="${a.key}" style="font-size:11px;margin-left:4px">📂 폴더 연결</button>` : "";
     const row = (a, num, extra) => `<div class="tj-area"><span class="tj-ico">${a.ico}</span>
-      <span class="tj-name">${esc(a.label)}<small>${esc(a.key)}/</small></span>
-      <span class="tj-num">${num}</span>${extra ? `<div class="tj-extra">${extra}</div>` : ""}</div>`;
+      <span class="tj-name">${esc(a.label)}<small>${esc(a.key)}/</small>${flinkBtn(a)}</span>
+      <span class="tj-num">${num}</span>${extra ? `<div class="tj-extra">${extra}</div>` : ""}
+      <div class="tj-flinks-area" data-area="${a.key}"></div></div>`;
     box.innerHTML = DatasetImport.AREAS.filter(a => a.key !== "_inbox").map(a => {
-      if (a.legacy && !(s && (s.counts || {})[a.key])) return "";   // 옛 자리는 책이 남아 있을 때만 보인다
+      if (a.legacy && !(s && (s.counts || {})[a.key])) return "";
       if (!s) return row(a, "—");
       const c = (s.counts || {})[a.key] || 0;
       if (a.key === "sdahymnal" && s.hymn) return row(a, s.hymn.files || c, s.hymn.mr != null ? `반주 ${s.hymn.mr}곡 · 찬양 ${s.hymn.song}곡 — 찬미가 음원 폴더로 연결됨` : "");
@@ -453,6 +460,13 @@ const TojesusUI = (() => {
       }
       return row(a, c);
     }).join("");
+    // 폴더 연결 버튼 이벤트
+    if (window.DESKTOP_EDITION) {
+      for (const btn of box.querySelectorAll(".tj-flink-btn")) {
+        btn.addEventListener("click", () => pickFolderLinkIdx(btn.dataset.target));
+      }
+      renderFolderLinksIdx();
+    }
   }
 
   async function renderStatus() {
@@ -665,12 +679,13 @@ const TojesusUI = (() => {
       <div class="desc" id="tj-where"></div>
       <div class="acts" style="margin-top:6px">
         <button class="b-gold" id="tj-rereg">🔄 재등록</button>
-        ${window.DESKTOP_EDITION ? "" : `<button class="b-ghost" id="tj-zip">🗜 압축파일 넣기</button>`}
+        ${window.DESKTOP_EDITION ? `<button class="b-ghost" id="tj-import" onclick="location.href='tojesus-import.html'">📥 자료 넣기</button><button class="b-ghost" id="tj-pickfiles">📌 파일 위치 등록</button>` : `<button class="b-ghost" id="tj-zip">🗜 압축파일 넣기</button>`}
       </div>
       <div class="tj-bar" id="tj-bar" hidden><i id="tj-bar-fill"></i></div>
       <div class="desc" id="tj-status" style="margin:8px 0 0"></div>
       <button class="tj-link" id="tj-cancel" hidden>■ 그만두기</button>
       <div id="tj-areas" class="tj-areas"></div>
+      ${window.DESKTOP_EDITION ? `<div id="tj-flinks" style="margin-top:8px"></div>` : ""}
       <div class="tj-links">
         <button class="tj-link" id="tj-relink">다른 폴더 고르기</button>
         <button class="tj-link" id="tj-auto" hidden>자동으로 찾기</button>
@@ -680,6 +695,7 @@ const TojesusUI = (() => {
 ${DatasetImport.AREAS.filter(a => !a.legacy).map(a => `├─ ${(a.key + "/").padEnd(13)} ${a.label} — ${a.note}`).join("\n")}</pre>`;
     $("tj-rereg").addEventListener("click", () => doReregister());
     if ($("tj-zip")) $("tj-zip").addEventListener("click", pickAndImport);   // 맥 판에는 없다
+    if ($("tj-pickfiles")) $("tj-pickfiles").addEventListener("click", pickFileLinksIdx);
     $("tj-cancel").addEventListener("click", () => { Tojesus.cancel(); say("그만두는 중…"); });
     $("tj-relink").addEventListener("click", async () => {
       if (busy) return;
@@ -694,8 +710,78 @@ ${DatasetImport.AREAS.filter(a => !a.legacy).map(a => `├─ ${(a.key + "/").pa
     $("tj-guide-btn").addEventListener("click", () => { $("tj-guide").hidden = !$("tj-guide").hidden; });
     renderStatus();
     renderAreas();
+    if (window.DESKTOP_EDITION) renderFileLinksIdx();
     return true;
   }
 
-  return { mount, renderStatus };
+  async function renderFileLinksIdx() {
+    const P = plugin();
+    if (!P.listFileLinks) return;
+    try {
+      const r = await P.listFileLinks();
+      const el = $("tj-flinks");
+      if (!el) return;
+      if (!r.links || !r.links.length) { el.innerHTML = ""; return; }
+      el.innerHTML = `<div style="font-size:12px;color:var(--dim);margin-bottom:4px">📌 등록된 파일 위치 (${r.links.length}개)</div>` +
+        r.links.map(l => `<div style="display:flex;align-items:center;gap:6px;padding:4px 0;font-size:12px"><span style="font-weight:600;color:${l.exists ? "var(--text)" : "#e05555"}">${esc(l.name)}</span><span style="flex:1;min-width:0;color:var(--dim);font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:left">${esc(l.abs)}</span><button style="background:none;border:none;color:#e05555;font-size:11px;cursor:pointer" onclick="TojesusUI.unlinkFile(${l.id})">해제</button></div>`).join("");
+    } catch (e) {}
+  }
+  async function pickFileLinksIdx() {
+    const P = plugin();
+    if (!P.pickFiles) return;
+    const r = await P.pickFiles();
+    if (!r || r.ok === false) return;
+    if (r.added && r.added.length) {
+      say(`${r.added.length}개 파일 위치를 등록했습니다 — 🔄 재등록하면 불러옵니다`);
+      renderFileLinksIdx();
+    } else {
+      say("새로 등록된 파일이 없습니다 (이미 등록되었거나 지원하지 않는 파일)");
+    }
+  }
+  async function unlinkFileIdx(id) {
+    const P = plugin();
+    if (!P.removeFileLink) return;
+    const r = await P.removeFileLink({ id });
+    if (r.removed) { say(`${r.name} 등록을 해제했습니다`); renderFileLinksIdx(); }
+  }
+
+  async function renderFolderLinksIdx() {
+    const P = plugin();
+    if (!P.listFolderLinks) return;
+    try {
+      const r = await P.listFolderLinks();
+      const all = r.links || [];
+      for (const el of document.querySelectorAll(".tj-flinks-area")) {
+        const area = el.dataset.area;
+        const links = all.filter(l => l.target === area);
+        if (!links.length) { el.innerHTML = ""; continue; }
+        el.innerHTML = links.map(l =>
+          `<div style="display:flex;align-items:center;gap:6px;padding:2px 0 2px 24px;font-size:11px">` +
+          `<span style="color:${l.exists ? "var(--dim)" : "#e05555"}">📂 ${esc(l.name)}</span>` +
+          `<span style="flex:1;min-width:0;color:var(--dim);font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:left">${esc(l.abs)}</span>` +
+          `<button style="background:none;border:none;color:#e05555;font-size:10px;cursor:pointer" onclick="TojesusUI.unlinkFolder(${l.id})">해제</button></div>`
+        ).join("");
+      }
+    } catch (e) {}
+  }
+  async function pickFolderLinkIdx(target) {
+    const P = plugin();
+    if (!P.pickFolderLink) return;
+    const r = await P.pickFolderLink({ target });
+    if (!r || r.ok === false) return;
+    if (r.added) {
+      say(`${r.name} 폴더를 ${target}/ 구역에 연결했습니다 — 🔄 재등록하면 반영됩니다`);
+      renderFolderLinksIdx();
+    } else if (r.reason === "already") {
+      say("이미 연결된 폴더입니다");
+    }
+  }
+  async function unlinkFolderIdx(id) {
+    const P = plugin();
+    if (!P.removeFolderLink) return;
+    const r = await P.removeFolderLink({ id });
+    if (r.removed) { say(`${r.name} 폴더 연결을 해제했습니다`); renderFolderLinksIdx(); }
+  }
+
+  return { mount, renderStatus, unlinkFile: unlinkFileIdx, unlinkFolder: unlinkFolderIdx };
 })();

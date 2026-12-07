@@ -56,5 +56,5 @@ test("tojesus 연결이 닿지 않으면 saved 는 ok false, list 는 거절", a
   await assert.rejects(H.list({}));
 });
 test("맥에서 하지 않는 것은 거절", async () => {
-  for (const m of ["pick", "read", "openRead", "readNext", "closeRead"]) await assert.rejects(H[m]({}), /맥에서는/, m);
+  for (const m of ["pick", "read", "openRead", "readNext", "closeRead"]) await assert.rejects(H[m]({}), /데스크톱에서는/, m);
 });

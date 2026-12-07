@@ -76,3 +76,22 @@ test("큰 파일 중간 Range 는 앞부분을 읽지 않는다", async () => {
 test("풀 수 없는 퍼센트는 400", async () => {
   assert.equal((await get("app://local/_tojesus_/%E0%A4%A.mp3")).status, 400);
 });
+
+// 맥에서 옮긴 자모 분리(NFD) 이름 — 화면은 NFC 주소로 부른다(scan 이 NFC 로 돌려주므로). 윈도우에서도 열려야 한다
+test("tojesus 음원 — 디스크 이름이 NFD 여도 NFC 주소로 열린다", async () => {
+  const dirNfd = "찬미가".normalize("NFD"), fileNfd = "반주 001.mp3".normalize("NFD");
+  fs.mkdirSync(path.join(tj, "sdahymnal", dirNfd), { recursive: true });
+  fs.writeFileSync(path.join(tj, "sdahymnal", dirNfd, fileNfd), "abc");
+  const r = await get("app://local/_tojesus_/" + enc("sdahymnal/찬미가/반주 001.mp3"));
+  assert.equal(r.status, 200);
+  assert.equal(await r.text(), "abc");
+});
+
+// 자료 넣기에서 고른 파일 — 표를 아는 것만 읽힌다
+test("_pick_ 은 main 이 내준 표의 파일만", async () => {
+  const f = path.join(tj, REL_DIR, NAME);
+  const c = { ...ctx, pickedFile: (tok) => (tok === "abc123" ? f : null) };
+  assert.equal((await get("app://local/_pick_/abc123/x.pdf", {}, c)).status, 200);
+  assert.equal((await get("app://local/_pick_/zzz/x.pdf", {}, c)).status, 404);
+  assert.equal((await get("app://local/_pick_/abc123/x.pdf")).status, 404);   // pickedFile 이 없으면 막힌다
+});

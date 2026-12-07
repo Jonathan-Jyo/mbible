@@ -8,7 +8,7 @@
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
 const path = require("node:path");
-const { safeRel } = require("./rules.js");
+const { safeRel, resolveNfc } = require("./rules.js");
 
 const KEY = "tojesus";
 const NAME = "tojesus";
@@ -16,8 +16,13 @@ const MARKER = "tojesus.json";
 const PART = ".praise-part";
 const MAX_DEPTH = 8, MAX_FILES = 60000;      // 안드로이드와 같다
 const MAX_CHUNK = 4 << 20;
-const NOT_HERE = "맥에서는 안 됩니다";
+const NOT_HERE = "데스크톱에서는 안 됩니다";
 const WRITE_AREAS = new Set(["attach"]);
+const LINKS_KEY = "fileLinks";
+const LINK_NEXT = "nextLinkId";
+const LINK_PREFIX = "_link_/";
+const FLINK_KEY = "folderLinks";
+const FLINK_NEXT = "nextFolderLinkId";
 
 const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch (e) { return false; } };
 const isFile = (p) => { try { return fs.statSync(p).isFile(); } catch (e) { return false; } };
@@ -42,7 +47,7 @@ function createTojesus({ store, candidates }) {
     const base = { allFiles: true, picked: false, auto: !!abs, linked: !!abs };
     if (!abs) return { ...base, ok: false };
     if (!isDir(abs)) return { ...base, ok: false, way: "auto", abs };
-    return { ...base, ok: true, way: "auto", writable: canWrite(abs), sd: false, where: "맥",
+    return { ...base, ok: true, way: "auto", writable: canWrite(abs), sd: false, where: process.platform === "win32" ? "윈도우" : "맥",
       path: path.basename(abs), tree: "file:" + abs, root: "", abs };
   }
   const need = () => { const d = dir(); if (!d) throw new Error("tojesus 폴더가 연결되어 있지 않습니다"); return d; };
@@ -106,6 +111,51 @@ function createTojesus({ store, candidates }) {
         catch (e) { /* 이름이 이상한 파일 하나 */ }
       }
     }
+    // 등록된 외부 파일도 포함 (루트 훑기일 때만)
+    if (!sub) {
+      const links = store.get(LINKS_KEY) || [];
+      for (const l of links) {
+        if (!isFile(l.abs)) continue;
+        try {
+          const st = await fsp.stat(l.abs);
+          files.push({ path: LINK_PREFIX + l.id + "/" + l.name, size: st.size, mtime: st.mtimeMs });
+        } catch (e) { /* 사라진 파일 */ }
+      }
+    }
+    // 등록된 외부 폴더도 포함 (해당 target 하위 폴더에 매핑) — tojesus 폴더 내용과 겹치면 건너뛴다
+    const flinks = store.get(FLINK_KEY) || [];
+    if (flinks.length) {
+      const existing = new Set(files.map(f => f.path.normalize("NFC").toLowerCase()));
+      for (const fl of flinks) {
+        if (cut) break;
+        if (!isDir(fl.abs)) continue;
+        if (sub) {
+          const subTop = sub.split("/")[0].normalize("NFC").toLowerCase();
+          if (subTop !== fl.target.normalize("NFC").toLowerCase()) continue;
+        }
+        const flQueue = [[fl.abs, "", 0]];
+        while (flQueue.length && !cut) {
+          const [d, rel, depth] = flQueue.shift();
+          let kids;
+          try { kids = await fsp.readdir(d, { withFileTypes: true }); } catch (e) { continue; }
+          for (const k of kids) {
+            if (k.name.startsWith(".")) continue;
+            const name = k.name.normalize("NFC");
+            const p = rel ? rel + "/" + name : name;
+            const absFile = path.join(d, k.name);
+            if (k.isDirectory()) { if (depth + 1 < MAX_DEPTH) flQueue.push([absFile, p, depth + 1]); continue; }
+            if (files.length >= MAX_FILES) { cut = true; break; }
+            const scanPath = fl.target + "/" + p;
+            if (existing.has(scanPath.normalize("NFC").toLowerCase())) continue;
+            try {
+              const st = await fsp.stat(absFile);
+              files.push({ path: scanPath, size: st.size, mtime: st.mtimeMs });
+              existing.add(scanPath.normalize("NFC").toLowerCase());
+            } catch (e) { /* 이름이 이상한 파일 */ }
+          }
+        }
+      }
+    }
     return { files, cut };
   }
 
@@ -126,7 +176,35 @@ function createTojesus({ store, candidates }) {
   // ── 조각 읽기 ──
   // owner: 연 화면(webContents id) — 그 화면이 바뀌거나 닫히면 releaseOwner 로 닫는다(최종 검토 M-4)
   async function openRead(o = {}, owner) {
-    const abs = inside(o.rel);
+    let abs;
+    if (o.rel && o.rel.startsWith(LINK_PREFIX)) {
+      const rest = o.rel.slice(LINK_PREFIX.length);
+      const slash = rest.indexOf("/");
+      const id = Number(slash >= 0 ? rest.slice(0, slash) : rest);
+      const links = store.get(LINKS_KEY) || [];
+      const link = links.find(l => l.id === id);
+      if (!link) throw new Error("등록된 파일을 찾을 수 없습니다");
+      if (!isFile(link.abs)) throw new Error("파일이 사라졌습니다: " + link.name);
+      abs = link.abs;
+    } else {
+      abs = inside(o.rel);
+      if (!isFile(abs)) {
+        const seg = o.rel.split("/");
+        // 맥에서 옮긴 자모 분리(NFD) 이름 — scan 이 돌려준 NFC 경로로는 윈도우에서 안 열린다
+        const real = await resolveNfc(need(), seg);
+        if (real && isFile(real)) abs = real;
+        else if (seg.length >= 2) {
+          const target = seg[0].normalize("NFC").toLowerCase();
+          const rest = seg.slice(1);
+          const flinks = store.get(FLINK_KEY) || [];
+          for (const fl of flinks) {
+            if (fl.target.normalize("NFC").toLowerCase() !== target) continue;
+            const tryAbs = await resolveNfc(fl.abs, rest);
+            if (tryAbs && isFile(tryAbs)) { abs = tryAbs; break; }
+          }
+        }
+      }
+    }
     const fh = await fsp.open(abs, "r");
     let size;
     try { size = (await fh.stat()).size; } catch (e) { await fh.close().catch(() => {}); throw e; }
@@ -230,13 +308,157 @@ function createTojesus({ store, candidates }) {
     return n;
   }
 
+  // ── 파일 위치 등록 (외부 파일을 옮기지 않고 경로만 기억) ──
+  async function addFileLinks(o = {}) {
+    const paths = o.paths || [];
+    const links = store.get(LINKS_KEY) || [];
+    const added = [];
+    for (const abs of paths) {
+      if (!isFile(abs)) continue;
+      if (links.some(l => l.abs === abs)) continue;
+      const name = path.basename(abs);
+      let st;
+      try { st = await fsp.stat(abs); } catch (e) { continue; }
+      const id = store.get(LINK_NEXT) || 1;
+      store.set(LINK_NEXT, id + 1);
+      links.push({ id, abs, name, size: st.size, mtime: st.mtimeMs });
+      added.push({ id, name, abs });
+    }
+    store.set(LINKS_KEY, links);
+    return { added, total: links.length };
+  }
+  async function removeFileLink(o = {}) {
+    const links = store.get(LINKS_KEY) || [];
+    const idx = o.id != null ? links.findIndex(l => l.id === o.id) : links.findIndex(l => l.abs === o.abs);
+    if (idx < 0) return { removed: false };
+    const removed = links.splice(idx, 1)[0];
+    store.set(LINKS_KEY, links);
+    return { removed: true, name: removed.name };
+  }
+  async function listFileLinks() {
+    const links = store.get(LINKS_KEY) || [];
+    return { links: links.map(l => ({ ...l, exists: isFile(l.abs) })) };
+  }
+
+  // ── 폴더별 연결 (외부 폴더를 tojesus 하위 구역에 매핑) ──
+  async function addFolderLink(o = {}) {
+    if (!o.abs || !o.target) return { added: false, reason: "missing" };
+    if (!isDir(o.abs)) return { added: false, reason: "not_found" };
+    const links = store.get(FLINK_KEY) || [];
+    const tgt = o.target.normalize("NFC").toLowerCase();
+    if (links.some(l => l.abs === o.abs && l.target.normalize("NFC").toLowerCase() === tgt))
+      return { added: false, reason: "already" };
+    const id = store.get(FLINK_NEXT) || 1;
+    store.set(FLINK_NEXT, id + 1);
+    links.push({ id, abs: o.abs, target: o.target, name: path.basename(o.abs) });
+    store.set(FLINK_KEY, links);
+    return { added: true, id, name: path.basename(o.abs), target: o.target };
+  }
+  async function removeFolderLink(o = {}) {
+    const links = store.get(FLINK_KEY) || [];
+    const idx = links.findIndex(l => l.id === o.id);
+    if (idx < 0) return { removed: false };
+    const removed = links.splice(idx, 1)[0];
+    store.set(FLINK_KEY, links);
+    return { removed: true, name: removed.name, target: removed.target };
+  }
+  async function listFolderLinks() {
+    const links = store.get(FLINK_KEY) || [];
+    return { links: links.map(l => ({ ...l, exists: isDir(l.abs) })) };
+  }
+
+  // ── 자료 넣기(파일 › tojesus로 자료 넣기) — 고른 파일을 tojesus 구역 폴더로 복사한다 ──
+  //   행선지(dest)는 화면이 DatasetImport.placeEntry · destForAsk 로 정해 보낸다. 여기서는 안전하게 쓰기만 한다:
+  //   임시 이름(…tj-part)으로 다 쓴 뒤 이름을 바꾸고(끊겨도 잘린 파일이 남지 않게), 원본의 수정 날짜를 지킨다
+  //   (재등록이 날짜로 새것을 가린다). 같은 크기·날짜면 건너뛰고, 폴더 쪽이 더 새것이면 덮지 않는다
+  const IMPORT_AREAS = new Set(["bethlehem", "audiobible", "ebooks", "audioegw", "sdahymnal", "praise", "audiosermon", "_inbox"]);
+  const IMPORT_PART = ".tj-part";
+  const SKIP_NAME = (n) => n.startsWith(".") || n === "__MACOSX" || /^(thumbs\.db|desktop\.ini)$/i.test(n);
+  let importCancel = false;
+
+  /** 고른 폴더 아래 파일들 — rel 은 고른 폴더 기준(「/」) */
+  async function importWalk(rootAbs) {
+    const files = [];
+    let cut = false;
+    async function walk(abs, rel, depth) {
+      if (depth > 16 || files.length >= 20000) { cut = true; return; }
+      let ents;
+      try { ents = await fsp.readdir(abs, { withFileTypes: true }); } catch (e) { return; }
+      for (const d of ents) {
+        if (SKIP_NAME(d.name)) continue;
+        const a = path.join(abs, d.name), r = rel ? rel + "/" + d.name : d.name;
+        if (d.isDirectory()) await walk(a, r, depth + 1);
+        else if (d.isFile()) {
+          try { const st = await fsp.stat(a); files.push({ abs: a, rel: r, size: st.size, mtime: Math.round(st.mtimeMs) }); } catch (e) { /* 읽지 못하는 파일 */ }
+          if (files.length >= 20000) { cut = true; return; }
+        }
+      }
+    }
+    await walk(rootAbs, "", 0);
+    return { root: rootAbs, rootName: path.basename(rootAbs), files, cut };
+  }
+  async function importFiles(absList) {
+    const files = [];
+    for (const a of absList) {
+      try { const st = await fsp.stat(a); if (st.isFile()) files.push({ abs: a, rel: path.basename(a), size: st.size, mtime: Math.round(st.mtimeMs) }); } catch (e) { /* 사라진 파일 */ }
+    }
+    return { root: null, rootName: "", files, cut: false };
+  }
+
+  /** items: [{ abs, dest }] — dest 는 tojesus 안 상대 경로(맨 앞이 구역) · progress({ i, n, name, bytes, total }) */
+  async function importCopy(o = {}, progress) {
+    const root = need();
+    if (!canWrite(root)) throw new Error("tojesus 폴더에 쓸 수 없습니다(읽기 전용)");
+    const items = Array.isArray(o.items) ? o.items : [];
+    const rep = { copied: 0, same: 0, newer: 0, failed: [], bytes: 0, cancelled: false };
+    const total = items.reduce((a, x) => a + (Number(x.size) || 0), 0);
+    importCancel = false;
+    let i = 0;
+    for (const it of items) {
+      i++;
+      if (importCancel) { rep.cancelled = true; break; }
+      const dest = fatSafe(String(it.dest || "").normalize("NFC"));
+      const leaf = dest.split("/").pop();
+      if (progress) progress({ i, n: items.length, name: leaf, bytes: rep.bytes, total });
+      try {
+        if (!safeRel(dest) || !IMPORT_AREAS.has(dest.split("/")[0])) throw new Error("넣을 수 없는 자리입니다: " + dest);
+        const src = String(it.abs || "");
+        const sst = await fsp.stat(src);
+        if (!sst.isFile()) throw new Error("파일이 아닙니다");
+        const dst = path.join(root, ...dest.split("/"));
+        if (path.resolve(dst).toLowerCase() === path.resolve(src).toLowerCase()) { rep.same++; continue; }
+        let dstSt = null;
+        try { dstSt = await fsp.stat(dst); } catch (e) { /* 없다 */ }
+        if (dstSt) {
+          if (dstSt.size === sst.size && Math.abs(dstSt.mtimeMs - sst.mtimeMs) < 2000) { rep.same++; rep.bytes += sst.size; continue; }
+          if (dstSt.mtimeMs > sst.mtimeMs + 2000) { rep.newer++; rep.bytes += sst.size; continue; }
+        }
+        await fsp.mkdir(path.dirname(dst), { recursive: true });
+        const tmp = dst + IMPORT_PART;
+        await fsp.copyFile(src, tmp);
+        await fsp.utimes(tmp, sst.atime, sst.mtime);
+        await fsp.rename(tmp, dst);
+        rep.copied++; rep.bytes += sst.size;
+      } catch (e) {
+        rep.failed.push(`${leaf} — ${(e && e.message) || e}`);
+        try { await fsp.unlink(path.join(root, ...dest.split("/")) + IMPORT_PART); } catch (e2) { /* 임시 파일이 없다 */ }
+      }
+    }
+    if (progress) progress({ i: items.length, n: items.length, name: "", bytes: rep.bytes, total, done: true });
+    return rep;
+  }
+  async function importStop() { importCancel = true; return {}; }
+
   const notHere = () => reject(NOT_HERE);
   return {
+    importWalk, importFiles, importCopy, importStop,
     dir, link, releaseOwner,
     status, findDefault, forget, scan, ensureDirs,
     allFilesStatus: async () => ({ granted: true }),
     requestAllFiles: async () => ({ granted: true }),
     openRead, readNext, closeRead,
+    addFileLinks, removeFileLink, listFileLinks,
+    addFolderLink, removeFolderLink, listFolderLinks,
     praiseWriteBegin, praiseWriteChunk, praiseWriteEnd, praiseWriteAbort,
     pickZip: notHere, zipList: notHere, zipExtract: notHere, cancelExtract: notHere,
     deleteDoc: notHere, praiseCopy: notHere, attachMigrate: notHere, praiseDropPart: notHere
