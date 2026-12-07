@@ -1,6 +1,7 @@
 {
   "name": "hangsang-yesukkero-desktop",
   "private": true,
+  "author": "Jonathan",
   "description": "항상예수께로 맥·데스크톱 판 (Electron)",
   "main": "main.js",
   "scripts": {
@@ -10,7 +11,8 @@
   },
   "devDependencies": {
     "electron": "45.3.2",
-    "electron-builder": "26.18.0"
+    "electron-builder": "26.18.0",
+    "png2icons": "^2.0.1"
   },
   "build": {
     "appId": "com.jonathan.biblemem.desktop",
@@ -45,7 +47,40 @@
     "dmg": {
       "title": "항상예수께로 ${version}",
       "artifactName": "항상예수께로-맥-${version}-${arch}.${ext}"
-    }
+    },
+    "win": {
+      "icon": "build/icon.ico",
+      "executableName": "AlwaysToJesus",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": false,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
+      "artifactName": "항상예수께로-윈도우-${version}-${arch}.${ext}",
+      "shortcutName": "항상예수께로",
+      "menuCategory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    },
+    "fileAssociations": [
+      {
+        "ext": "tojesus",
+        "name": "항상예수께로 백업",
+        "description": "항상예수께로 자료 백업",
+        "role": "Editor"
+      }
+    ]
   },
-  "version": "0.0.0"
+  "version": "6.0.0"
 }

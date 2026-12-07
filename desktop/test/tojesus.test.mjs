@@ -103,9 +103,9 @@ test("크기가 다르게 끝나면 거절하고 임시 파일을 지운다", as
 });
 test("맥에서 하지 않는 손발은 거절", async () => {
   await T.findDefault({});
-  await assert.rejects(T.praiseWriteBegin({ area: "praise", dest: "a.mp3", size: 1 }), /맥에서는/);
+  await assert.rejects(T.praiseWriteBegin({ area: "praise", dest: "a.mp3", size: 1 }), /데스크톱에서는/);
   for (const m of ["pickZip", "zipList", "zipExtract", "cancelExtract", "deleteDoc", "praiseCopy", "attachMigrate", "praiseDropPart"]) {
-    await assert.rejects(T[m]({}), /맥에서는/, m);
+    await assert.rejects(T[m]({}), /데스크톱에서는/, m);
   }
 });
 test("모든 파일 접근은 늘 허락", async () => {

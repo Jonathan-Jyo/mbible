@@ -64,13 +64,48 @@ const BdbStore = {
 
   // id: "bdb:<slug>"  / name: 표시명  / bytes: Uint8Array | ArrayBuffer
   async save(id, name, bytes) {
-    const db = await this.db();
-    await new Promise((resolve, reject) => {
-      const tx = db.transaction(this.STORE, "readwrite");
-      tx.objectStore(this.STORE).put({ id, name, bytes, savedAt: Date.now() });
-      tx.oncomplete = () => resolve();
-      tx.onerror = e => reject(e.target.error);
-    });
+    if (navigator.storage && navigator.storage.persist) {
+      try { await navigator.storage.persist(); } catch (_) {}
+    }
+    let db = await this.db();
+    try {
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(this.STORE, "readwrite");
+        tx.objectStore(this.STORE).put({ id, name, bytes, savedAt: Date.now() });
+        tx.oncomplete = () => resolve();
+        tx.onerror = e => reject(e.target.error);
+      });
+    } catch (e) {
+      if (/internal/i.test(String(e && e.message))) {
+        // 1단계: 연결만 다시 열기 (기존 자료 보존)
+        this._db = null;
+        try {
+          db = await this.db();
+          await new Promise((resolve, reject) => {
+            const tx = db.transaction(this.STORE, "readwrite");
+            tx.objectStore(this.STORE).put({ id, name, bytes, savedAt: Date.now() });
+            tx.oncomplete = () => resolve();
+            tx.onerror = e2 => reject(e2.target.error);
+          });
+        } catch (e2) {
+          // 2단계: DB 삭제 후 재생성 (최후 수단)
+          this._db = null;
+          await new Promise((resolve) => {
+            const req = indexedDB.deleteDatabase(this.DB_NAME);
+            req.onsuccess = () => resolve();
+            req.onerror = () => resolve();
+          });
+          this._invalidateMeta();
+          db = await this.db();
+          await new Promise((resolve, reject) => {
+            const tx = db.transaction(this.STORE, "readwrite");
+            tx.objectStore(this.STORE).put({ id, name, bytes, savedAt: Date.now() });
+            tx.oncomplete = () => resolve();
+            tx.onerror = e3 => reject(e3.target.error);
+          });
+        }
+      } else throw e;
+    }
     // 캐시를 지우지 않고 그 자리에서 고친다 — 지우면 다음 list() 가 다시 만들어야 한다(v4.33.9)
     this._patchMeta(id, { id, name, savedAt: Date.now() });
   },

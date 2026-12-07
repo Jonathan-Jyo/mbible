@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tojesus로 자료 넣기</title>
+<!--
+  tojesus-import.html — 데스크톱 판 「파일 › tojesus로 자료 넣기」(v5.47.6)
+  고른 파일·폴더를 tojesus 안 알맞은 구역 폴더로 복사하고 재등록으로 잇는다.
+  행선지 규칙은 압축 넣기와 같은 DatasetImport.placeEntry · destForAsk — 음원은 어느 구역인지
+  알 수 없으므로 묶음(폴더)마다 사람이 고른다(찬양 · 설교·오디오북 · 성경 오디오 · 예언의신 오디오 · 찬미가).
+-->
+<style>
+  html, body { margin: 0; padding: 0; background: #f6f4ec; color: #22242b; }
+  body { font: 15px/1.55 "Malgun Gothic", sans-serif; }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 18px 18px 40px; }
+  .top { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+  .top a { text-decoration: none; color: #8a6a14; font-size: 14px; border: 1px solid #d8c48f; border-radius: 14px; padding: 3px 12px; background: #fffdf6; }
+  h1 { font-size: 21px; margin: 0; flex: 1; }
+  .sub { color: #6b7080; font-size: 13.5px; margin: 6px 0 14px; }
+  .sec { background: #fffdf6; border: 1px solid #e3ded0; border-radius: 12px; padding: 12px 14px; margin: 0 0 12px; }
+  .sec h2 { font-size: 15.5px; margin: 0 0 8px; }
+  .acts { display: flex; gap: 8px; flex-wrap: wrap; }
+  button { font: inherit; cursor: pointer; border-radius: 12px; padding: 8px 16px; border: 1px solid #d8d0bd; background: #efe9da; color: #22242b; }
+  button.gold { border-color: #c9b27a; background: #d9b45b; color: #1c1608; font-weight: bold; }
+  button:disabled { opacity: .45; cursor: default; }
+  .row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid #efeadc; }
+  .row:first-of-type { border-top: 0; }
+  .ico { width: 26px; text-align: center; font-size: 18px; }
+  .name { flex: 1; min-width: 0; }
+  .name small { color: #8a8f9c; margin-left: 6px; }
+  .num { color: #4a4e5a; font-size: 13.5px; white-space: nowrap; }
+  details { margin: 2px 0 0 36px; font-size: 12.5px; color: #6b7080; }
+  details summary { cursor: pointer; }
+  details div { max-height: 160px; overflow: auto; word-break: break-all; }
+  .ask { border: 1px solid #e3c47e; background: #fdf8ea; border-radius: 10px; padding: 10px 12px; margin: 8px 0; }
+  .ask.need { border-color: #e08a6e; background: #fdf0ea; }
+  .ask .head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .ask b { font-size: 15px; }
+  .ask select, .ask input { font: inherit; padding: 5px 8px; border-radius: 8px; border: 1px solid #d8d0bd; background: #fff; }
+  .ask select { min-width: 270px; }
+  .hint { color: #6b7080; font-size: 12.5px; margin-top: 4px; }
+  .warn { color: #b3301a; font-size: 13.5px; }
+  .ok { color: #1d7a3f; }
+  .bar { height: 10px; background: #efe9da; border-radius: 6px; overflow: hidden; margin: 8px 0 4px; display: none; }
+  .bar i { display: block; height: 100%; width: 0; background: #d9b45b; transition: width .2s; }
+  .empty { color: #8a8f9c; font-size: 14px; padding: 6px 0; }
+  label.chk { display: flex; align-items: center; gap: 8px; font-size: 14px; margin: 10px 0 4px; cursor: pointer; }
+  pre { white-space: pre-wrap; word-break: break-all; font-size: 12.5px; background: #efe9da; border-radius: 8px; padding: 8px; margin: 8px 0 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <h1>📥 tojesus로 자료 넣기</h1>
+    <a href="reader.html">📖 성경 읽기</a>
+    <a href="index.html">🏠 첫화면</a>
+  </div>
+  <p class="sub">성경 자료·책·음원 파일(또는 폴더)을 고르면 tojesus 안 알맞은 자리로 복사합니다. 원본은 그대로 둡니다.
+    음원은 찬양인지 설교인지 앱이 알 수 없으므로, 묶음마다 어디에 둘지 골라 주세요.</p>
+  <div id="where" class="sec" style="display:none"></div>
+
+  <div class="sec">
+    <h2>1. 넣을 것 고르기</h2>
+    <div class="acts">
+      <button class="gold" id="pick-files">📄 파일 고르기</button>
+      <button id="pick-folder">📁 폴더 고르기</button>
+      <button id="clear" style="display:none">모두 지우기</button>
+    </div>
+    <div class="hint">여러 번 골라 더할 수 있습니다. 폴더를 고르면 그 안의 하위 폴더까지 살핍니다(숨김 파일·맥 찌꺼기는 건너뜀).</div>
+  </div>
+
+  <div class="sec" id="plan-sec" style="display:none">
+    <h2>2. 들어갈 자리 확인</h2>
+    <div id="plan"></div>
+    <div id="asks"></div>
+    <div id="others" class="hint"></div>
+  </div>
+
+  <div class="sec" id="go-sec" style="display:none">
+    <h2>3. 복사</h2>
+    <label class="chk"><input type="checkbox" id="rereg" checked> 복사한 뒤 바로 🔄 재등록(앱에 반영)</label>
+    <div id="need" class="warn"></div>
+    <div class="acts" style="margin-top:8px">
+      <button class="gold" id="go">📥 tojesus에 복사</button>
+      <button id="stop" style="display:none">■ 그만두기</button>
+    </div>
+    <div class="bar" id="bar"><i id="fill"></i></div>
+    <div id="status" class="hint"></div>
+    <div id="result"></div>
+  </div>
+</div>
+
+<script src="js/version.js"></script>
+<script src="js/dataset-import.js"></script>
+<script src="lib/jszip.min.js"></script>
+<script src="js/pdf-rdb.js"></script>
+<script src="js/ref-judge.js"></script>
+<script>
+"use strict";
+(function () {
+  var C = window.Capacitor, P = C && C.Plugins && C.Plugins.TojesusFolder;
+  var D = DatasetImport;
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = function (t) { return String(t == null ? "" : t).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
+  var mb = function (n) { return n >= 1073741824 ? (n / 1073741824).toFixed(1) + "GB" : n >= 1048576 ? (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + "MB" : Math.max(1, Math.round(n / 1024)) + "KB"; };
+  var SINGLE = "__낱개__";
+  var ASK_OPTS = [["", "— 어디에 둘지 고르세요 —"], ["praise", "🎵 찬양 앨범 — praise/"], ["audiosermon", "📻 설교·오디오북 — audiosermon/"],
+    ["audiobible", "🎧 성경 오디오(말씀듣기) — audiobible/"]]
+    .concat(D.EGW_LANGS.map(function (l) { return ["audioegw/" + l, "🎙 예언의신 오디오 " + l + " — audioegw/" + l + "/"]; }))
+    .concat([["sdahymnal", "🎹 찬미가 반주·찬양 — sdahymnal/"], ["-", "넣지 않음"]]);
+
+  var picked = [];          // { abs, rel(placeEntry 에 줄 경로), size, mtime }
+  var seenAbs = {};
+  var choice = {};          // 묶음 → 구역
+  var singleBase = "받은 음원";
+  var busy = false;
+
+  if (!P || !P.importPick) { document.querySelector(".wrap").innerHTML = "<p>이 기능은 데스크톱 앱에서만 쓸 수 있습니다.</p>"; return; }
+
+  P.status().then(function (st) {
+    var w = $("where");
+    w.style.display = "";
+    if (st && st.ok) w.innerHTML = "📂 넣을 곳: <b>" + esc(st.abs || st.path) + "</b>" + (st.writable === false ? ' <span class="warn">— 쓸 수 없는 폴더입니다</span>' : "");
+    else {
+      w.innerHTML = '<span class="warn">tojesus 폴더가 연결되어 있지 않습니다.</span> 먼저 ⚙ 설정 › 파일관리에서 tojesus 폴더를 연결하세요. ' +
+        '<a href="index.html?set=file">설정 열기</a>';
+      $("pick-files").disabled = $("pick-folder").disabled = true;
+    }
+  });
+
+  function add(res) {
+    if (!res || !res.ok) return;
+    res.files.forEach(function (f) {
+      if (seenAbs[f.abs]) return;
+      seenAbs[f.abs] = 1;
+      var rel = f.rel;
+      // 폴더를 골랐을 때: 그 바로 아래 파일은 고른 폴더 이름으로 묶는다(앨범·설교자 이름이 된다)
+      if (res.root && rel.indexOf("/") < 0) rel = res.rootName + "/" + rel;
+      picked.push({ abs: f.abs, rel: rel, size: f.size, mtime: f.mtime, url: f.url || "" });
+    });
+    if (res.cut) alert("파일이 너무 많아 앞부분만 살폈습니다(2만 개).");
+    render();
+    judgeQueue();
+  }
+
+  // 참고도서(ebooks/ref 로 갈 PDF·epub) — 앱 재등록·맥 미드가드 「참고도서 고르기」와 같은 판정(js/ref-judge.js).
+  //   스캔 PDF·그림 위주·잠긴 epub 은 앱이 담지 못하므로 tojesus 로 복사하지 않고 까닭을 보인다
+  var judging = false;
+  function refBound(f) {
+    if (!window.RefJudge || !RefJudge.isCandidate(f.abs) || !f.url) return false;
+    var e = D.placeEntry(f.rel);
+    return !!(e.dest && /^ebooks\/(ref\/|[^/]+$)/i.test(e.dest));
+  }
+  function judgeQueue() {
+    if (judging) return;
+    var todo = picked.filter(function (f) { return !f.judge && refBound(f); });
+    if (!todo.length) return;
+    judging = true;
+    var i = 0;
+    (function next() {
+      if (i >= todo.length) { judging = false; $("status").textContent = "참고도서 " + todo.length + "권을 살폈습니다."; render(); judgeQueue(); return; }
+      var f = todo[i++];
+      if (picked.indexOf(f) < 0) return next();          // 그새 「모두 지우기」
+      $("status").textContent = "참고도서로 넣을 수 있는지 살피는 중… [" + i + "/" + todo.length + "] " + f.abs.split(/[\\/]/).pop();
+      f.judge = { pending: true };
+      render();
+      RefJudge.judge(f.abs, { url: f.url }).then(function (v) { f.judge = v; render(); next(); });
+    })();
+  }
+  $("pick-files").onclick = function () { if (!busy) P.importPick({ mode: "files" }).then(add).catch(function (e) { alert(e.message || e); }); };
+  $("pick-folder").onclick = function () { if (!busy) P.importPick({ mode: "folder" }).then(add).catch(function (e) { alert(e.message || e); }); };
+  $("clear").onclick = function () { if (busy) return; picked = []; seenAbs = {}; choice = {}; $("result").innerHTML = ""; $("status").textContent = ""; render(); };
+
+  // 고른 것 → 행선지 계획
+  function plan() {
+    var placed = [], asks = {}, skipped = 0, clash = [], dests = {}, rejected = [], pending = 0;
+    picked.forEach(function (f) {
+      if (refBound(f)) {
+        if (!f.judge || f.judge.pending) { pending++; return; }
+        if (!f.judge.ok) { rejected.push(f); return; }
+      }
+      var e = D.placeEntry(f.rel);
+      if (e.skip) { skipped++; return; }
+      if (e.dest) { placed.push({ f: f, dest: e.dest, area: e.area }); return; }
+      var segs = e.rel.split("/");
+      var g = segs.length > 1 ? segs[0] : SINGLE;
+      (asks[g] = asks[g] || []).push({ f: f, rel: e.rel });
+    });
+    // 음원 — 고른 구역으로
+    Object.keys(asks).forEach(function (g) {
+      var area = choice[g];
+      if (!area || area === "-") return;
+      asks[g].forEach(function (a) {
+        var dest = D.destForAsk(area, a.rel, g === SINGLE ? (singleBase || "받은 음원") : "");
+        placed.push({ f: a.f, dest: dest, area: area.split("/")[0] });
+      });
+    });
+    // 같은 자리로 가는 두 파일 — 뒤의 것은 넣지 않는다(덮어쓰기로 하나가 사라지지 않게)
+    var out = [];
+    placed.forEach(function (p) {
+      var k = p.dest.normalize("NFC").toLowerCase();
+      if (dests[k]) { clash.push(p.dest); return; }
+      dests[k] = 1; out.push(p);
+    });
+    return { placed: out, asks: asks, skipped: skipped, clash: clash, rejected: rejected, pending: pending };
+  }
+
+  function render() {
+    var pl = plan();
+    var has = picked.length > 0;
+    $("plan-sec").style.display = has ? "" : "none";
+    $("go-sec").style.display = has ? "" : "none";
+    $("clear").style.display = has ? "" : "none";
+    // 구역별 묶음
+    var by = {};
+    pl.placed.forEach(function (p) { var g = by[p.area] || (by[p.area] = { n: 0, bytes: 0, names: [] }); g.n++; g.bytes += p.f.size || 0; g.names.push(p.dest); });
+    var rows = D.AREAS.filter(function (a) { return by[a.key]; }).map(function (a) {
+      var g = by[a.key];
+      return '<div class="row"><span class="ico">' + a.ico + '</span><span class="name">' + esc(a.label) + "<small>" + esc(a.key) + '/</small></span>' +
+        '<span class="num">' + g.n + "개 · " + mb(g.bytes) + "</span></div>" +
+        "<details><summary>들어갈 자리 보기</summary><div>" + g.names.slice(0, 300).map(esc).join("<br>") + (g.names.length > 300 ? "<br>…" : "") + "</div></details>";
+    }).join("");
+    $("plan").innerHTML = rows || '<div class="empty">아직 자리가 정해진 파일이 없습니다.</div>';
+    // 음원 묶음 — 사람이 고른다
+    var keys = Object.keys(pl.asks).sort(function (a, b) { return a === SINGLE ? 1 : b === SINGLE ? -1 : a.localeCompare(b, "ko"); });
+    $("asks").innerHTML = keys.map(function (g) {
+      var list = pl.asks[g], bytes = list.reduce(function (s, a) { return s + (a.f.size || 0); }, 0);
+      var label = g === SINGLE ? "폴더 없이 고른 음원" : "📁 " + g;
+      var sel = '<select data-g="' + esc(g) + '">' + ASK_OPTS.map(function (o) { return '<option value="' + esc(o[0]) + '"' + ((choice[g] || "") === o[0] ? " selected" : "") + ">" + esc(o[1]) + "</option>"; }).join("") + "</select>";
+      var extra = g === SINGLE
+        ? '<div class="hint">묶을 폴더 이름(앨범·설교자·책 이름): <input id="single-base" value="' + esc(singleBase) + '" maxlength="60"></div>'
+        : '<div class="hint">「' + esc(g) + "」 폴더 이름이 그대로 " + "앨범·설교자·책 이름이 됩니다.</div>";
+      return '<div class="ask' + (choice[g] ? "" : " need") + '"><div class="head"><b>🎵 ' + esc(label) + '</b><span class="num">' + list.length + "개 · " + mb(bytes) + "</span>" + sel + "</div>" +
+        extra + "<details><summary>파일 보기</summary><div>" + list.slice(0, 200).map(function (a) { return esc(a.rel); }).join("<br>") + (list.length > 200 ? "<br>…" : "") + "</div></details></div>";
+    }).join("");
+    Array.prototype.forEach.call(document.querySelectorAll("#asks select"), function (s) {
+      s.onchange = function () { choice[s.dataset.g] = s.value; render(); };
+    });
+    var sb = $("single-base");
+    if (sb) sb.onchange = function () { singleBase = sb.value.trim().replace(/[\\/:*?"<>|]/g, "_") || "받은 음원"; render(); };
+    var other = [];
+    if (pl.pending) other.push("📚 참고도서 " + pl.pending + "권을 살피는 중입니다…");
+    if (pl.rejected.length) other.push('<div class="ask need" style="margin-top:6px"><b>✗ 참고도서로 넣을 수 없는 책 ' + pl.rejected.length + "권</b> — 복사하지 않습니다. 전용 리더기(PDF 앱·전자책 앱)로 읽으세요." +
+      "<div>" + pl.rejected.map(function (f) { return "✗ " + esc(f.abs.split(/[\\/]/).pop()) + " — " + esc(RefJudge.kindText(f.judge)) + " · " + esc(f.judge.why); }).join("<br>") + "</div></div>");
+    if (pl.skipped) other.push("넣지 않는 파일 " + pl.skipped + "개(문서·그림 등 tojesus 자료가 아님)");
+    if (pl.clash.length) other.push("같은 자리로 가는 이름이 겹쳐 뺀 파일 " + pl.clash.length + "개: " + pl.clash.slice(0, 3).map(esc).join(", ") + (pl.clash.length > 3 ? " …" : ""));
+    $("others").innerHTML = other.join("<br>");
+    // 복사 단추
+    var need = keys.filter(function (g) { return !choice[g]; }).length;
+    $("need").textContent = need ? "어디에 둘지 고르지 않은 음원 묶음이 " + need + "개 있습니다 — 위에서 골라 주세요(넣지 않으려면 「넣지 않음」)." : "";
+    if (!need && pl.pending) $("need").textContent = "참고도서를 다 살핀 뒤에 복사할 수 있습니다.";
+    $("go").disabled = busy || need > 0 || pl.pending > 0 || !pl.placed.length;
+    $("go").textContent = "📥 tojesus에 복사" + (pl.placed.length ? " (" + pl.placed.length + "개 · " + mb(pl.placed.reduce(function (s, p) { return s + (p.f.size || 0); }, 0)) + ")" : "");
+  }
+
+  var unlisten = null;
+  $("stop").onclick = function () { P.importStop(); $("stop").disabled = true; $("status").textContent = "그만두는 중…"; };
+  $("go").onclick = function () {
+    var pl = plan();
+    if (!pl.placed.length || busy) return;
+    busy = true;
+    $("go").disabled = $("pick-files").disabled = $("pick-folder").disabled = $("clear").disabled = true;
+    $("stop").style.display = ""; $("stop").disabled = false;
+    $("bar").style.display = "block"; $("fill").style.width = "0";
+    $("result").innerHTML = "";
+    P.addListener("importProgress", function (p) {
+      var pct = p.total > 0 ? Math.min(100, Math.round(p.bytes / p.total * 100)) : Math.round(p.i / Math.max(1, p.n) * 100);
+      $("fill").style.width = pct + "%";
+      if (!p.done) $("status").textContent = "복사하는 중… " + p.i + "/" + p.n + " (" + pct + "%) — " + p.name;
+    }).then(function (h) { unlisten = h; });
+    var items = pl.placed.map(function (p) { return { abs: p.f.abs, dest: p.dest, size: p.f.size }; });
+    P.importCopy({ items: items }).then(function (r) {
+      if (unlisten) unlisten.remove();
+      busy = false;
+      $("stop").style.display = "none";
+      $("pick-files").disabled = $("pick-folder").disabled = $("clear").disabled = false;
+      var bits = ["복사 " + r.copied + "개"];
+      if (r.same) bits.push("이미 있어 건너뜀 " + r.same + "개");
+      if (r.newer) bits.push("폴더 쪽이 더 새것이라 그대로 둠 " + r.newer + "개");
+      if (r.failed.length) bits.push("못 넣음 " + r.failed.length + "개");
+      $("status").innerHTML = (r.cancelled ? '<span class="warn">그만두었습니다.</span> ' : '<span class="ok">✓ 끝났습니다.</span> ') + esc(bits.join(" · "));
+      if (r.failed.length) $("result").innerHTML = '<pre>' + r.failed.slice(0, 50).map(esc).join("\n") + "</pre>";
+      render();
+      if ($("rereg").checked && r.copied > 0 && !r.cancelled) {
+        $("status").innerHTML += "<br>재등록 화면으로 갑니다…";
+        setTimeout(function () { location.href = "index.html?set=file&rereg=1"; }, 1200);
+      }
+    }).catch(function (e) {
+      if (unlisten) unlisten.remove();
+      busy = false;
+      $("stop").style.display = "none";
+      $("pick-files").disabled = $("pick-folder").disabled = $("clear").disabled = false;
+      $("status").innerHTML = '<span class="warn">복사하지 못했습니다: ' + esc(e.message || e) + "</span>";
+      render();
+    });
+  };
+  render();
+})();
+</script>
+</body>
+</html>

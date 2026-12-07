@@ -503,14 +503,14 @@
           <input type="checkbox" id="set-welcome" style="width:auto">
           처음 접속할 때 안내문 보이기
         </label>
-        <div class="desc">기록이 이 기기에만 저장된다는 안내입니다. 처음 한 번만 뜹니다. 끄면 다시 뜨지 않고, 다시 켜면 다음에 앱을 열 때 한 번 더 뜹니다.</div>
+        <div class="desc" id="desc-welcome-info">기록이 이 기기에만 저장된다는 안내입니다. 처음 한 번만 뜹니다. 끄면 다시 뜨지 않고, 다시 켜면 다음에 앱을 열 때 한 번 더 뜹니다.</div>
         <button class="b-ghost w100" id="set-welcome-show" style="margin-top:4px">안내문 지금 다시 보기</button>
         <div class="hset-sub" style="margin-top:16px">말로 입력 (🎙)</div>
         <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;opacity:1;margin:4px 2px">
           <input type="checkbox" id="set-dictation" style="width:auto">
           매일기도·감사노트·암송 퀴즈에서 말로 입력 쓰기
         </label>
-        <div class="desc">말한 소리를 글로 바꾸는 일은 이 앱이 아니라 기기의 음성 인식이 합니다. 안드로이드 앱은
+        <div class="desc" id="desc-dictation-info">말한 소리를 글로 바꾸는 일은 이 앱이 아니라 기기의 음성 인식이 합니다. 안드로이드 앱은
           <b>되도록 기기 안에서</b> 하고, 기기에 한국어 음성 팩이 없으면 온라인(대개 구글)을 거칩니다 — 듣는 동안 칸 아래에
           어느 쪽인지 표시됩니다. 브라우저(크롬)는 소리를 구글 서버로 보냅니다. 기도 내용이 바깥을 거치는 것이 꺼려지면 끄세요.
           끄면 🎙 단추가 어디에도 나타나지 않습니다.</div>
@@ -688,13 +688,21 @@
         if (legacy) legacy.hidden = true;
         document.querySelector('.hset-tabs button[data-pane="file"]').addEventListener("click", () => TojesusUI.renderStatus());
       }
-      // 다른 화면의 「📂 tojesus 자료 폴더」 지름길 — index.html?set=file
-      if (new URLSearchParams(location.search).get("set") === "file") {
-        setTimeout(() => {
-          document.getElementById("hub-gear").click();
-          const t = document.querySelector('.hset-tabs button[data-pane="file"]');
-          if (t) t.click();
-        }, 0);
+      // 다른 화면·데스크톱 메뉴의 지름길 — index.html?set=user|disp|file|bak|info (+ &rereg=1 이면 재등록까지)
+      {
+        const q = new URLSearchParams(location.search);
+        const pane = q.get("set");
+        if (pane && document.querySelector(`.hset-tabs button[data-pane="${CSS.escape(pane)}"]`)) {
+          setTimeout(() => {
+            document.getElementById("hub-gear").click();
+            const t = document.querySelector(`.hset-tabs button[data-pane="${CSS.escape(pane)}"]`);
+            if (t) t.click();
+            if (pane === "file" && q.get("rereg") === "1") {
+              history.replaceState(null, "", "index.html?set=file");   // 다시 읽어도 또 돌지 않게
+              setTimeout(() => { const b = document.getElementById("tj-rereg"); if (b) b.click(); }, 300);
+            }
+          }, 0);
+        }
       }
 
       // ── 사용자 정보 (암송앱과 같은 bible-user-profile 저장소) ──
@@ -926,6 +934,23 @@
 
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+    }
+    if (window.DESKTOP_EDITION) {
+      var _e1 = document.getElementById("desc-welcome-info");
+      if (_e1) _e1.textContent = "기록이 이 컴퓨터에만 저장된다는 안내입니다. 처음 한 번만 뜹니다. 끄면 다시 뜨지 않고, 다시 켜면 다음에 앱을 열 때 한 번 더 뜹니다.";
+      var _e2 = document.getElementById("desc-dictation-info");
+      if (_e2) _e2.innerHTML = "말한 소리를 글로 바꾸는 일은 이 앱이 아니라 운영체제의 음성 인식이 합니다. 윈도우에서는 소리가 마이크로소프트 서버를 거칠 수 있습니다. 기도 내용이 바깥을 거치는 것이 꺼려지면 끄세요. 끄면 🎙 단추가 어디에도 나타나지 않습니다.";
+      // 말씀듣기 탭 — tojesus 에 오디오 자료가 없으면 숨긴다
+      (function () {
+        var P = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.TojesusFolder;
+        if (!P) return;
+        var AUDIO_EXT = /\.(mp3|m4a|aac|ogg|wav|opus|flac)$/i;
+        P.status().then(function (st) {
+          if (!st.linked || !st.ok) { document.getElementById("hub-listen").hidden = true; return; }
+          var check = function (sub) { return P.scan({ sub: sub }).then(function (r) { return (r.files || []).some(function (f) { return AUDIO_EXT.test(f.path); }); }).catch(function () { return false; }); };
+          check("audiobible").then(function (has) { if (has) return; return check("audioegw"); }).then(function (has) { if (!has) document.getElementById("hub-listen").hidden = true; });
+        }).catch(function () {});
+      })();
     }
   </script>
 </body>

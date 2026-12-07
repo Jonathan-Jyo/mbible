@@ -10,9 +10,9 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { Readable } = require("node:stream");
-const { safeRel, parseRange, mimeOf } = require("./rules.js");
+const { safeRel, parseRange, mimeOf, resolveNfc } = require("./rules.js");
 
-const TJ = "_tojesus_", LINK = "_praiselink_";
+const TJ = "_tojesus_", LINK = "_praiselink_", PICK = "_pick_";
 
 const text = (status, msg) => new Response(msg, { status, headers: { "Content-Type": "text/plain; charset=utf-8" } });
 
@@ -44,12 +44,22 @@ async function handle(request, ctx) {
   const range = request.headers.get("range") || undefined;
 
   if (segs[0] === LINK) return text(404, "Not Found");
+  // app://local/_pick_/<표>/<이름> — 「자료 넣기」에서 사람이 고른 파일만(표는 main 이 고를 때 내준다). 참고도서 판정이 조각만 읽는다
+  if (segs[0] === PICK) {
+    const abs = segs.length >= 2 && ctx.pickedFile ? ctx.pickedFile(segs[1]) : null;
+    const st = abs ? statFile(abs) : null;
+    return st ? fileResponse(abs, st, range, null) : text(404, "Not Found");
+  }
   if (segs[0] === TJ) {
     const dir = ctx.tojesusDir();
     const rel = segs.slice(1).join("/");
     if (!dir || segs.slice(1).some(s => s.includes("/")) || !safeRel(rel)) return text(404, "Not Found");
-    const abs = path.join(dir, ...segs.slice(1));
-    const st = statFile(abs);
+    let abs = path.join(dir, ...segs.slice(1));
+    let st = statFile(abs);
+    if (!st) {                                 // 맥에서 옮긴 자모 분리(NFD) 이름 — NFC 로 견주어 찾는다(lib/rules.js resolveNfc)
+      const real = await resolveNfc(dir, segs.slice(1));
+      if (real) { abs = real; st = statFile(abs); }
+    }
     return st ? fileResponse(abs, st, range, null) : text(404, "Not Found");
   }
 

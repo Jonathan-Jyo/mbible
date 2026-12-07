@@ -364,7 +364,7 @@
             <ul class="settings-guide">
               <li><b>글자 크기</b> — 카드 하단 가<sup>−</sup> · 가<sup>+</sup> 버튼으로 조절</li>
               <li><b>폰트</b> — 가<sup>+</sup> 오른쪽 T 버튼으로 폰트 변경 (시스템·명조·돋움·고딕)</li>
-              <li><b>언어 🌐</b> — T 오른쪽 🌐 버튼으로 주 언어·보조 언어 설정 (최대 3개 병렬 비교)</li>
+              <li><b>언어 🌐</b> — T 오른쪽 🌐 버튼으로 주 언어·보조 언어 설정 (최대 <span id="par-max-label">3</span>개 병렬 비교)</li>
             </ul>
           </div>
 
@@ -892,6 +892,10 @@
   <script>
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+    }
+    if (window.DESKTOP_EDITION) {
+      var _e = document.getElementById("par-max-label");
+      if (_e) _e.textContent = "4";
     }
   </script>
 </body>
