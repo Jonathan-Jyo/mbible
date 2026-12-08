@@ -120,7 +120,16 @@
   .chapter-head {
     text-align: center; color: var(--gold); font-size: 15px; font-weight: 700;
     margin: 2px 0 18px; letter-spacing: 0.5px; padding-bottom: 12px; border-bottom: 1px solid var(--line);
+    position: relative;
   }
+  /* 장 머리 왼쪽 「☑ 주석」 — 절 사이 주석을 한꺼번에 끄고 켠다(v6.1.0 대표 요청). 고른 주석이 있을 때만 보인다 */
+  .ch-cmt-tg {
+    position: absolute; left: 0; top: -2px; display: inline-flex; align-items: center; gap: 5px;
+    font-size: 13px; font-weight: 600; color: var(--dim); cursor: pointer; letter-spacing: 0;
+    padding: 3px 10px 3px 6px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg2);
+  }
+  .ch-cmt-tg input { width: auto; margin: 0; accent-color: var(--gold); cursor: pointer; }
+  .ch-cmt-tg.on { color: var(--gold); border-color: var(--gold); }
   #reader { font-family: var(--read-family); }
   .verse {
     display: block; line-height: var(--read-lh); font-size: var(--read-font);
@@ -242,6 +251,7 @@
   .foot-icon.dim { opacity: 0.35; }
   /* 앞으로 가기 = 발자국을 오른쪽으로 90도 회전(화살표 없이 방향만으로 구분) */
   .fwd-print { display: inline-block; transform: rotate(90deg); }
+  .back-print { display: inline-block; transform: rotate(-90deg); }   /* 되돌아가기는 왼쪽으로 — 앞으로(오른쪽 90°)와 짝 (v6.1.0 대표 요청) */
   /* 형광펜 단추 — 🟡 아래 **지금 든 색을 가는 띠로** 늘 보여 준다.
      팔레트를 열지 않고도 무슨 색인지 안다.
      형제앱 「함께 예수께로」와 같은 모양이다(제품군의 통일성). */
@@ -937,7 +947,7 @@
     <button class="foot-icon no-mini" onclick="openNoteEditor()" title="묵상노트">📋</button>
     <!-- 찬미가는 매일찬양앱으로 옮겼다. 성경을 읽다 찬송이 떠오를 때를 위해 바로가기만 남긴다 -->
     <a class="foot-icon no-mini" id="chip-hymnal" href="praise.html#hymnal" title="찬미가 (매일찬양)" style="display:none">♪</a>
-    <button class="foot-icon dim" id="chip-back" onclick="navBack()" title="이동 경로 되돌아가기">👣</button>
+    <button class="foot-icon dim" id="chip-back" onclick="navBack()" title="이동 경로 되돌아가기"><span class="back-print">👣</span></button>
     <button class="foot-icon" id="chip-fwd" onclick="navForward()" title="앞으로 가기" style="display:none"><span class="fwd-print">👣</span></button>
     <button class="foot-icon no-mini" id="chip-rec" title="탭: 현재 장 녹음 · 길게: 녹음 목록">🎙</button>
     <button class="foot-icon no-mini" onclick="openTongdok()" title="성경통독">📖</button>
@@ -1627,7 +1637,7 @@ function renderVerses() {
   const [, koName] = BOOKS[state.bookIdx];
   if (state.orgMode && state.activeOrg) { renderOriginalInline(koName); return; }
   if (state.parallel && state.parVersions.length) { renderParallel(koName); return; }
-  let html = `<div class="chapter-head">${koName} ${state.chapter}장<button class="ch-listen listen-btn" onclick="listenHere()" title="tojesus 성경 오디오로 이 장부터 듣기">👂 이 장 듣기</button></div>`;
+  let html = `<div class="chapter-head">${_cmtToggleHTML()}${koName} ${state.chapter}장<button class="ch-listen listen-btn" onclick="listenHere()" title="tojesus 성경 오디오로 이 장부터 듣기">👂 이 장 듣기</button></div>`;
   const bookNum = state.bookIdx + 1;
   if (!state.verses.length) html += `<div class="reader-msg">이 역본에는 해당 장 본문이 없습니다.</div>`;
   else html += state.verses.map(({ v, text }) => {
@@ -1673,7 +1683,7 @@ async function onParOrgWord(ver, v, ti) {
 }
 function renderParallel(koName) {
   if (state.parMode === "horiz") { renderParallelHoriz(koName); return; }
-  let html = `<div class="chapter-head">${koName} ${state.chapter}장 · 역본대조</div>`;
+  let html = `<div class="chapter-head">${_cmtToggleHTML()}${koName} ${state.chapter}장 · 역본대조</div>`;
   if (!state.parData.length) html += `<div class="reader-msg">본문이 없습니다.</div>`;
   else html += state.parData.map(({ v, cells }) => {
     const m = getMark(state.bookIdx + 1, state.chapter, v) || {};
@@ -1693,7 +1703,7 @@ function renderParallel(koName) {
 // 좌우(컬럼) 역본대조 — CSS table로 절마다 행 정렬(가장 긴 역본 높이에 맞춰 다음 절이 같은 줄에서 시작)
 function renderParallelHoriz(koName) {
   const versions = state.parVersions.slice(0, PAR_HORIZ_MAX);
-  let html = `<div class="chapter-head">${koName} ${state.chapter}장 · 역본대조(좌우)</div>`;
+  let html = `<div class="chapter-head">${_cmtToggleHTML()}${koName} ${state.chapter}장 · 역본대조(좌우)</div>`;
   if (!state.parData.length) {
     html += `<div class="reader-msg">본문이 없습니다.</div>`;
     $("#reader").innerHTML = html; _applySyncScroll(); updateNavButtons(); return;
@@ -2774,6 +2784,7 @@ async function toggleCmtInline(id) {
 //  · 관주만 상단 '관' 칩 제공, 화잇·만나는 설정 전용
 // ═══════════════════════════════════════════
 const LS_INLINE = "bible-reader-inline-cmts";     // 인라인 표시할 주석 id 목록(JSON)
+const LS_INLINE_OFF = "bible-reader-inline-off";  // "1" 이면 절 사이 주석을 모두 잠시 끈다(고른 목록은 그대로) — 장 머리 「☑ 주석」(v6.1.0)
 // 인라인 허용 주석. EGW인덱스는 절마다 몇 줄뿐이라 관주와 같은 결로 절 사이에 놓는다.
 const INLINE_KEYWORDS = ["관주", "화잇", "만나", "EGW", "인덱스"];
 const _cmtChapCache = {};   // key: `${srcId}|${book}|${chap}` → { verse: btext }
@@ -2783,6 +2794,27 @@ function isGwanjuName(name) { return _nfc(name).includes("관주"); }
 function restoreInline() {
   try { state.inlineIds = JSON.parse(localStorage.getItem(LS_INLINE) || "[]"); } catch (e) { state.inlineIds = []; }
   if (!Array.isArray(state.inlineIds)) state.inlineIds = [];
+  try { state.inlineOff = localStorage.getItem(LS_INLINE_OFF) === "1"; } catch (e) { state.inlineOff = false; }
+}
+// 장 머리 왼쪽의 「☑ 주석」 — 절 사이에 보일 주석을 하나라도 골라 두었을 때만 그린다
+function _cmtToggleHTML() {
+  if (!(state.inlineIds || []).length || document.documentElement.classList.contains("mini-ed")) return "";
+  const on = !state.inlineOff;
+  return `<label class="ch-cmt-tg${on ? " on" : ""}" title="절 사이 주석을 한꺼번에 보이기·감추기 (고를 주석·자리는 주 칩에서)" onclick="event.stopPropagation()"><input type="checkbox"${on ? " checked" : ""} onchange="setInlineAll(this.checked)">주석</label>`;
+}
+// 장 머리 토글만 다시 그린다(장을 새로 그리지 않고)
+function _syncCmtToggle() {
+  const head = $("#reader .chapter-head"); if (!head) return;
+  const old = head.querySelector(".ch-cmt-tg"); if (old) old.remove();
+  const h = _cmtToggleHTML(); if (h) head.insertAdjacentHTML("afterbegin", h);
+}
+// 절 사이 주석 전체 끄고 켜기 — 어떤 주석을 고를지는 그대로 둔다
+function setInlineAll(on) {
+  state.inlineOff = !on;
+  try { localStorage.setItem(LS_INLINE_OFF, on ? "0" : "1"); } catch (e) {}
+  _syncCmtToggle();
+  applyInline();
+  showToast(on ? "주석을 절 사이에 보입니다" : "주석을 잠시 감췄습니다 — 다시 보려면 ☑ 주석");
 }
 function saveInline() { try { localStorage.setItem(LS_INLINE, JSON.stringify(state.inlineIds)); } catch (e) {} }
 
@@ -2797,6 +2829,7 @@ async function inlineEligibleCmts() {
 }
 // 로드된 인라인 소스만 (순서: 관주 먼저)
 async function activeInlineSources() {
+  if (state.inlineOff) return [];   // 장 머리 「☑ 주석」으로 잠시 끔
   const cmts = await listCommentaries();
   const byId = {}; cmts.forEach(c => (byId[c.id] = c));
   return (state.inlineIds || [])
@@ -2963,6 +2996,8 @@ async function setInline(id, on) {
   else if (!on && has) state.inlineIds = state.inlineIds.filter(x => x !== id);
   saveInline();
   await syncInlineUi();
+  if (on) { state.inlineOff = false; try { localStorage.setItem(LS_INLINE_OFF, "0"); } catch (e) {} }   // 주석을 새로 고르면 보이게
+  _syncCmtToggle();
   applyInline(); applyInlineNotes();
 }
 // 상단 '관' 칩 → 관주 소스 토글
@@ -3694,7 +3729,7 @@ async function onOrgWord(v, ti) {
 function captureReadLayout() {
   return { version: state.version, parallel: !!state.parallel, parMode: state.parMode, parLabels: !!state.parLabels,
     parVersions: state.parVersions.slice(), orgMode: !!state.orgMode, activeOrg: state.activeOrg || "",
-    orgGlossInline: !!state.orgGlossInline, inlineIds: (state.inlineIds || []).slice() };
+    orgGlossInline: !!state.orgGlossInline, inlineIds: (state.inlineIds || []).slice(), inlineOff: !!state.inlineOff };
 }
 // 있는 칸만 바꾼다(기본 배치는 일부만 적는다). parVersions 의 "@base" 는 지금 읽는 역본
 async function applyReadLayout(s) {
@@ -3721,6 +3756,7 @@ async function applyReadLayout(s) {
     } else state.orgMode = false;
   }
   if (Array.isArray(s.inlineIds)) { state.inlineIds = s.inlineIds.slice(); saveInline(); try { await syncInlineUi(); } catch (e) {} }
+  if (typeof s.inlineOff === "boolean") { state.inlineOff = s.inlineOff; try { localStorage.setItem(LS_INLINE_OFF, s.inlineOff ? "1" : "0"); } catch (e) {} }
   saveSettings(); savePos(); updateCmtChip();
   await showChapter();
 }

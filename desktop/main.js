@@ -275,6 +275,8 @@ function createMain() {
     if (engineWin && !engineWin.isDestroyed()) engineWin.destroy();
     app.quit();
   });
+  mainWin.on("focus", refreshMenu);                        // tojesus 를 바꾸거나 help.html 을 넣고 돌아오면
+  mainWin.webContents.on("did-finish-load", refreshMenu);  // 재등록·연결 뒤 화면을 다시 읽을 때
   if (saved && saved.maximized && !SMOKE && !E2E) mainWin.maximize();
   if (!SMOKE) rememberWindow(mainWin);
   mainWin.loadURL(START);
@@ -313,8 +315,16 @@ function showAbout() {
   r.then(x => { if (x.response === 1) shell.openPath(app.getPath("userData")); });
 }
 
+// 도움말은 tojesus 폴더 맨 위 help.html 이 있을 때만 보인다(v6.1.0 — 자료마다 도움말이 다르다). js/tojesus-help.js 와 짝
+function hasTojesusHelp() {
+  try { const d = tj && tj.dir(); return !!(d && fs.statSync(path.join(d, "help.html")).isFile()); } catch (e) { return false; }
+}
+let _menuHelp = null;   // 지난번 메뉴를 만들 때 도움말이 있었나 — 바뀌었을 때만 다시 만든다
+function refreshMenu() { if (hasTojesusHelp() !== _menuHelp) buildMenu(); }
+
 function buildMenu() {
   const isMac = process.platform === "darwin";
+  const help = _menuHelp = hasTojesusHelp();
   const template = [
     ...(isMac ? [{ label: app.name, submenu: [
       { role: "about", label: "항상예수께로에 대하여" }, { type: "separator" },
@@ -361,10 +371,12 @@ function buildMenu() {
       { role: "close", label: isMac ? "창 닫기" : "닫기(트레이로)" }
     ] },
     { label: "도움말", submenu: [
-      { label: "📘 사용 설명서", accelerator: "F1", click: () => goPage("help.html") },
-      { label: "🔑 단축키 모음", click: () => goPage("help.html#keys") },
-      { label: "📂 tojesus 폴더 배치 안내", click: () => goPage("help.html#tojesus") },
-      { type: "separator" },
+      ...(help ? [
+        { label: "📘 사용 설명서", accelerator: "F1", click: () => goPage("help.html") },
+        { label: "🔑 단축키 모음", click: () => goPage("help.html#keys") },
+        { label: "📂 tojesus 폴더 배치 안내", click: () => goPage("help.html#tojesus") },
+        { type: "separator" }
+      ] : []),
       { label: "🩺 기기 진단", click: () => goPage("diag.html") },
       { label: "📧 문의 메일 보내기", click: () => shell.openExternal(`mailto:imotungi@gmail.com?subject=${encodeURIComponent(`항상예수께로 ${isMac ? "맥" : "윈도우"} v${APP_VER} 문의`)}`) },
       { label: "📁 앱 데이터 폴더 열기", click: () => shell.openPath(app.getPath("userData")) },
