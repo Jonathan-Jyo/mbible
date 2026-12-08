@@ -497,7 +497,8 @@
           만든 이 Jonathan Jyo<br>
           문의 imotungi@gmail.com
         </div>
-        <div class="desc" style="margin-top:8px">사용 설명은 준비 중입니다.</div>
+        <!-- 📘 도움말 — tojesus 폴더 맨 위에 help.html 이 있을 때만 보인다(v6.1.0, js/tojesus-help.js) -->
+        <a class="b-ghost w100" id="hub-help" href="help.html" style="display:none;text-align:center;margin-top:10px;text-decoration:none">📘 도움말 (tojesus/help.html)</a>
         <div class="hset-sub" style="margin-top:16px">처음 안내문</div>
         <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;opacity:1;margin:4px 2px">
           <input type="checkbox" id="set-welcome" style="width:auto">
@@ -536,6 +537,7 @@
   <script src="js/pdf-rdb.js?v=2"></script>
   <script src="js/hymn-folder.js?v=17"></script>
   <script src="js/tojesus-folder.js?v=20"></script>
+  <script src="js/tojesus-help.js?v=1"></script>
   <script src="js/nfc-fix.js?v=1"></script>
   <script src="js/backup-core.js?v=8"></script>
   <script src="js/backup-ui.js?v=3"></script>
@@ -664,6 +666,10 @@
         });
         st.textContent = "저장되었습니다 ✓";
       });
+      // ── 📘 도움말: tojesus/help.html 이 있을 때만 ──
+      const syncHelpBtn = () => { if (typeof TojesusHelp === "undefined") return; TojesusHelp.exists().then(ok => { const b = document.getElementById("hub-help"); if (b) b.style.display = ok ? "block" : "none"; }); };
+      syncHelpBtn();
+      document.querySelector('.hset-tabs button[data-pane="info"]').addEventListener("click", syncHelpBtn);
       // ── 탭 전환 ──
       document.querySelectorAll(".hset-tabs button").forEach(b => b.addEventListener("click", () => {
         document.querySelectorAll(".hset-tabs button").forEach(x => x.classList.toggle("on", x === b));
