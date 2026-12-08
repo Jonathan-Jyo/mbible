@@ -835,6 +835,10 @@
 
   .toast { position: fixed; left: 50%; bottom: 140px; transform: translateX(-50%); background: rgba(0,0,0,0.88); color: #fff; font-size: 13px; padding: 10px 18px; border-radius: 999px; z-index: 70; opacity: 0; transition: opacity 0.25s; pointer-events: none; }
   .toast.show { opacity: 1; }
+  /* 자동 스크롤 중 표시(v6.2.0) — 오른쪽 아래 작은 띠 */
+  .auto-scroll-badge { position: fixed; right: 16px; bottom: 86px; z-index: 69; font-size: 12.5px; padding: 6px 12px;
+    border-radius: 999px; background: var(--bg2); color: var(--gold); border: 1px solid var(--gold); box-shadow: 0 2px 8px rgba(0,0,0,0.15); pointer-events: none; }
+  .auto-scroll-badge[hidden] { display: none; }
 </style>
 <script>if(window.DESKTOP_EDITION){document.write('<link rel="stylesheet" href="css/desktop-panels.css">')}</script>
 </head>
@@ -6538,6 +6542,75 @@ function saveVerse() {
   vs.forEach(refreshVerseMark);
 }
 let _toastTimer = null;
+// ═══════════════════════════════════════════
+// 자동 스크롤(본문이 천천히 위로 올라감) — 키보드 단축키 (v6.2.0 대표 요청)
+//   S 시작·멈춤(시작은 늘 가운데 표준 속도) · A 느리게 · D 빠르게
+//   한영 구분 없이 — 글자(e.key)가 아니라 키 자리(e.code = KeyS·KeyA·KeyD)로 받고, 한글 자판 글자(ㄴ·ㅁ·ㅇ)도 받는다
+//   글 쓰는 칸·Ctrl/⌘/Alt 조합에서는 쓰지 않는다. 장 끝에 닿으면 멈춘다
+// ═══════════════════════════════════════════
+const AUTO_SPEEDS = [6, 9, 13, 18, 24, 31, 40, 52, 68, 90, 120];   // 초당 픽셀 — 11단
+const AUTO_MID = 5;                                                  // 시작은 가운데(6단, 31px/s)
+const _auto = { on: false, lv: AUTO_MID, raf: 0, last: 0, acc: 0, el: null };
+function _autoScroller() {
+  // 본문 칸(#reader)이 스크롤하지 않는 배치(데스크톱 패널 등)면 실제로 스크롤되는 바깥 칸을 찾는다
+  let el = document.getElementById("reader");
+  while (el && el !== document.body) {
+    const oy = getComputedStyle(el).overflowY;
+    if ((oy === "auto" || oy === "scroll") && el.scrollHeight > el.clientHeight + 2) return el;
+    el = el.parentElement;
+  }
+  return document.scrollingElement || document.documentElement;
+}
+function _autoBadge() {
+  let b = document.getElementById("auto-scroll-badge");
+  if (!b) { b = document.createElement("div"); b.id = "auto-scroll-badge"; b.className = "auto-scroll-badge"; document.body.appendChild(b); }
+  b.hidden = !_auto.on;
+  b.textContent = `⏬ 자동 스크롤 ${_auto.lv + 1}/${AUTO_SPEEDS.length} · A 느리게 · D 빠르게 · S 멈춤`;
+}
+function _autoStep(t) {
+  if (!_auto.on) return;
+  const dt = _auto.last ? Math.min(0.1, (t - _auto.last) / 1000) : 0;   // 창이 가려졌다 돌아와도 한꺼번에 뛰지 않게
+  _auto.last = t;
+  const el = _auto.el && _auto.el.isConnected ? _auto.el : (_auto.el = _autoScroller());
+  _auto.acc += AUTO_SPEEDS[_auto.lv] * dt;
+  const px = Math.floor(_auto.acc);
+  if (px >= 1) {
+    _auto.acc -= px;
+    const before = el.scrollTop;
+    el.scrollTop = before + px;
+    if (el.scrollTop <= before && el.scrollTop + el.clientHeight >= el.scrollHeight - 2) { autoScrollStop("장 끝 — 자동 스크롤을 멈췄습니다"); return; }
+  }
+  _auto.raf = requestAnimationFrame(_autoStep);
+}
+function autoScrollStart() {
+  _auto.on = true; _auto.lv = AUTO_MID; _auto.last = 0; _auto.acc = 0; _auto.el = _autoScroller();
+  cancelAnimationFrame(_auto.raf); _auto.raf = requestAnimationFrame(_autoStep);
+  _autoBadge(); showToast(`⏬ 자동 스크롤 시작 (${_auto.lv + 1}단) — A 느리게 · D 빠르게 · S 멈춤`);
+}
+function autoScrollStop(msg) {
+  _auto.on = false; cancelAnimationFrame(_auto.raf); _autoBadge();
+  showToast(msg || "⏸ 자동 스크롤 멈춤");
+}
+function autoScrollSpeed(step) {
+  if (!_auto.on) { showToast("자동 스크롤이 멈춰 있습니다 — S 로 시작(가운데 속도)"); return; }
+  const lv = Math.max(0, Math.min(AUTO_SPEEDS.length - 1, _auto.lv + step));
+  if (lv === _auto.lv) { showToast(step < 0 ? "가장 느린 속도입니다" : "가장 빠른 속도입니다"); return; }
+  _auto.lv = lv; _autoBadge();
+}
+const _AUTO_KEYS = { KeyS: "s", KeyA: "a", KeyD: "d" };
+const _AUTO_CHARS = { s: "s", "ㄴ": "s", a: "a", "ㅁ": "a", d: "d", "ㅇ": "d" };
+function _autoKeyOf(e) {
+  if (e.ctrlKey || e.metaKey || e.altKey) return null;
+  const t = e.target;
+  if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return null;   // 글 쓰는 칸
+  return _AUTO_KEYS[e.code] || _AUTO_CHARS[String(e.key || "").toLowerCase()] || null;
+}
+document.addEventListener("keydown", (e) => {
+  const k = _autoKeyOf(e); if (!k || e.repeat && k === "s") return;
+  e.preventDefault();
+  if (k === "s") { _auto.on ? autoScrollStop() : autoScrollStart(); }
+  else autoScrollSpeed(k === "a" ? -1 : +1);
+});
 function showToast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); if (_toastTimer) clearTimeout(_toastTimer); _toastTimer = setTimeout(() => t.classList.remove("show"), 2000); }
 
 // 오버레이 바깥 탭 닫기
