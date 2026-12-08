@@ -3888,19 +3888,46 @@ function _koTerms(s) {
   return String(s || "").split(/[,·|/;]/).map(x => x.replace(/[A-Za-z().0-9]+/g, "").trim())
     .filter(x => x && /[가-힣]/.test(x)).sort((a, b) => b.length - a.length);
 }
-// 본문에서 후보 낱말을 찾음(조사 등 뒤 글자를 줄여가며) → {i, t}
+// 본문에서 후보 낱말을 찾음 → {i, t}  (v6.1.1 고침 — 대표: 「날」 대신 「하나님」의 「하」가 칠해지던 것)
+//  예전에는 후보(사전 뜻 「날, 낮, 하루」)를 긴 것부터 보며 뒤 글자를 한 글자까지 줄여 찾아,
+//  「하루」→「하」가 「하나님」 안의 「하」에 걸렸다. 이제
+//   ① 후보를 줄이지 않고 그대로 — 낱말 첫머리에서 먼저, 없으면 아무 데서나(2글자 이상만)
+//   ② 그래도 없으면 뒤 글자(조사 등)를 줄이되 2글자까지만, 낱말 첫머리에서만
+//  한 글자 후보(「날」)는 줄이지 않고 낱말 첫머리에서만 찾는다.
 function _boldMatch(text, cands) {
-  for (const c of cands) {
-    if (!c) continue;
-    const min = c.length <= 2 ? 1 : 2;
-    let t = c;
-    while (t.length >= min) {
-      const i = text.indexOf(t);
+  const list = (cands || []).map(c => String(c || "").trim()).filter(Boolean);
+  const atWordStart = (t) => {
+    let from = 0, i;
+    while ((i = text.indexOf(t, from)) >= 0) {
+      if (i === 0 || !/[가-힣A-Za-z0-9]/.test(text[i - 1])) return i;
+      from = i + 1;
+    }
+    return -1;
+  };
+  for (const c of list) {                     // ① 그대로
+    let i = atWordStart(c);
+    if (i < 0 && c.length >= 2) i = text.indexOf(c);
+    if (i >= 0) return { i, t: c };
+  }
+  for (const c of list) {                     // ② 뒤를 줄여 (2글자까지, 낱말 첫머리)
+    for (let t = c.slice(0, -1); t.length >= 2; t = t.slice(0, -1)) {
+      const i = atWordStart(t);
       if (i >= 0) return { i, t };
-      t = t.slice(0, -1);
     }
   }
   return null;
+}
+// 콘코던스 한 줄에서 칠할 낱말 후보 — 그 절의 원어 자료에서 나온 낱말이 가장 정확하다(공용: 아래 목록 · 데스크톱 콘코던스 칸)
+//  ①원전분해 역본의 이 절 번역어 ②코드역본(.sdb)에서 이 코드 바로 앞 낱말 ③사전 뜻(어느 절에나 같은 말이라 마지막)
+function _concCands(bt, lang, code, terms) {
+  let exact = "", codedLast = "";
+  try {
+    const p = parseOrgVerse(bt);
+    const tkv = p.tokens.find(t => t.lang === lang && t.code === code);
+    exact = (p.mode === "parsed" && tkv && tkv.gloss && tkv.gloss !== "_") ? tkv.gloss.trim() : "";
+    codedLast = (p.mode === "coded" && tkv && tkv.word) ? tkv.word.trim().split(/\s+/).pop().replace(/[^가-힣A-Za-z0-9]+$/, "") : "";
+  } catch (e) { /* 원어 자료를 못 읽으면 사전 뜻만 */ }
+  return [...(exact ? [exact, ..._koTerms(exact)] : []), ...(codedLast ? [codedLast] : []), ...(terms || [])];
 }
 async function _concChapText(version, b, c) {
   const key = `${version}|${b}|${c}`;
@@ -3968,13 +3995,7 @@ async function renderConcMore() {
     const raw = map[h.v] || "";
     let body;
     if (raw) {
-      // 후보 우선순위: ①원전분해 역본의 이 절 번역어(정확) ②사전 뜻 ③코드역본 마지막 낱말(폴백)
-      const p = parseOrgVerse(h.bt);
-      const tkv = p.tokens.find(t => t.lang === tk.lang && t.code === tk.code);
-      const exact = (p.mode === "parsed" && tkv && tkv.gloss && tkv.gloss !== "_") ? tkv.gloss.trim() : "";
-      const codedLast = (p.mode === "coded" && tkv && tkv.word) ? tkv.word.trim().split(/\s+/).pop() : "";
-      const cands = [...(exact ? [exact, ..._koTerms(exact)] : []), ...(state._concTerms || []), ...(codedLast ? [codedLast] : [])];
-      const m = _boldMatch(raw, cands);
+      const m = _boldMatch(raw, _concCands(h.bt, tk.lang, tk.code, state._concTerms));
       if (m) {
         let start = 0, lead = "";
         if (m.i > 24) { start = m.i - 12; lead = "…"; }
