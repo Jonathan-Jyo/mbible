@@ -483,11 +483,7 @@
               const map = await _concChapText(ver, h.b, h.c);
               const raw = map[h.v] || '';
               if (raw && typeof _boldMatch === "function" && typeof parseOrgVerse === "function") {
-                const p = parseOrgVerse(h.bt);
-                const tkv = p.tokens.find(t => t.lang === lang && t.code === code);
-                const exact = (p.mode === "parsed" && tkv && tkv.gloss && tkv.gloss !== "_") ? tkv.gloss.trim() : "";
-                const cands = exact ? [exact, ...concTerms] : [...concTerms];
-                const m = _boldMatch(raw, cands);
+                const m = _boldMatch(raw, _concCands(h.bt, lang, code, concTerms));   // reader.html — 그 절의 코드역본 낱말도 본다(v6.1.1)
                 if (m) {
                   let start = 0, lead = '';
                   if (m.i > 24) { start = m.i - 12; lead = '…'; }

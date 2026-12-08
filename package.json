@@ -28,6 +28,7 @@
     "test:rereg": "node --test scripts/reregister-gone.test.mjs",
     "test:ebooks": "node --test scripts/ebooks.test.mjs",
     "test:names": "node --test scripts/bible-names.test.mjs",
-    "test:pdf": "node --test scripts/pdf-rdb.test.mjs"
+    "test:pdf": "node --test scripts/pdf-rdb.test.mjs",
+    "test:conc": "node --test scripts/conc-bold.test.mjs"
   }
 }
