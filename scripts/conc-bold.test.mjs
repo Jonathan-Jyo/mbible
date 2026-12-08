@@ -14,7 +14,12 @@ function grab(name) {
   }
   throw new Error(name + " 를 찾지 못함");
 }
-const { _koTerms, _boldMatch } = new Function(grab("_koTerms") + grab("_boldMatch") + "; return { _koTerms, _boldMatch };")();
+// 코드역본 한 절 「낮<WH3117> 이라 … 날이니라<WH3117>」 꼴을 읽는 간이 해석기(시험용)
+const parseOrgVerse = (bt) => { const toks = []; const re = /([^<]*)<W([HG])(\d+)>/g; let m; while ((m = re.exec(bt))) toks.push({ word: m[1], lang: m[2], code: m[3] }); return { mode: "coded", tokens: toks }; };
+const escapeHtml = (t) => String(t);
+const { _koTerms, _boldMatch, _concMarks, _concSnippetHTML } = new Function("parseOrgVerse", "escapeHtml",
+  grab("_koTerms") + grab("_boldMatch") + grab("_concCands") + grab("_concMarks") + grab("_concSnippetHTML") +
+  "; return { _koTerms, _boldMatch, _concMarks, _concSnippetHTML };")(parseOrgVerse, escapeHtml);
 const hit = (text, cands) => { const m = _boldMatch(text, cands); return m ? text.slice(m.i, m.i + m.t.length) : null; };
 const yom = _koTerms("날, 낮, 하루");
 
@@ -32,4 +37,16 @@ test("뒤 글자(조사)를 줄여도 두 글자까지, 낱말 첫머리에서�
 });
 test("후보가 없으면 칠하지 않는다", () => {
   assert.equal(hit("태초에 하나님이 천지를 창조하시니라", yom), null);
+});
+
+test("한 절 안에 같은 코드가 두 번이면 두 곳 모두 칠한다(v6.1.2 — 창 1:5 · 1:14)", () => {
+  const show = (t, bt) => _concSnippetHTML(t, _concMarks(t, bt, "H", "3117", yom));
+  assert.equal(show("하나님이 빛을 낮이라 부르시고 어두움을 밤이라 부르시니라 저녁이 되고 아침이 되니 이는 첫째 날이니라",
+                    "하나님이<WH430> 빛을<WH216> 낮<WH3117> 이라 부르시고<WH7121> 밤<WH3915> 이라 첫째<WH259> 날이니라<WH3117>"),
+    "하나님이 빛을 <b>낮</b>이라 부르시고 어두움을 밤이라 부르시니라 저녁이 되고 아침이 되니 이는 첫째 <b>날이니라</b>");
+  assert.equal(show("저녁이 되고 아침이 되니 이는 셋째 날이니라", "셋째<WH7992> 날이니라<WH3117>"),
+    "저녁이 되고 아침이 되니 이는 셋째 <b>날이니라</b>");
+  const t14 = "하나님이 이르시되 하늘의 궁창에 광명체들이 있어 낮과 밤을 나뉘게 하고 그것들로 징조와 계절과 날과 해를 이루게 하라";
+  const marks = _concMarks(t14, "하나님이<WH430> 낮과<WH3117> 밤을<WH3915> 계절과<WH4150> 날과<WH3117>", "H", "3117", yom);
+  assert.deepEqual(marks.map(m => t14.slice(m.i, m.i + m.t.length)), ["낮과", "날과"]);
 });

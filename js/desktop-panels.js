@@ -483,12 +483,7 @@
               const map = await _concChapText(ver, h.b, h.c);
               const raw = map[h.v] || '';
               if (raw && typeof _boldMatch === "function" && typeof parseOrgVerse === "function") {
-                const m = _boldMatch(raw, _concCands(h.bt, lang, code, concTerms));   // reader.html — 그 절의 코드역본 낱말도 본다(v6.1.1)
-                if (m) {
-                  let start = 0, lead = '';
-                  if (m.i > 24) { start = m.i - 12; lead = '…'; }
-                  bodyText = lead + esc(raw.slice(start, m.i)) + '<b>' + esc(raw.slice(m.i, m.i + m.t.length)) + '</b>' + esc(raw.slice(m.i + m.t.length));
-                } else bodyText = esc(raw);
+                bodyText = _concSnippetHTML(raw, _concMarks(raw, h.bt, lang, code, concTerms));   // reader.html — 한 절 여러 곳(v6.1.2)
               } else if (raw) bodyText = esc(raw);
             }
             html += '<div class="dp-conc-item" onclick="DeskPanels.gotoVerse(' + h.b + ',' + h.c + ',' + h.v + ')">'
