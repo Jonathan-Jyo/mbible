@@ -101,7 +101,8 @@
 .dp-dict-content .sg-item { display: inline-block; margin: 2px 6px 2px 0; }
 .dp-dict-content .sg-n { color: var(--dim, #888); font-size: 11px; }
 .dp-dict-content .dict-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
-.dp-dict-content .dict-orig { font-size: 18px; font-weight: 700; color: var(--gold, #c9a84c); }
+.dp-dict-content .dict-orig { font-size: 22px; font-weight: 700; color: var(--gold, #c9a84c); }
+.dp-dict-content .dict-orig .dict-code { font-size: 15px; }
 .dp-dict-content .dict-lang-seg { display: flex; gap: 2px; }
 .dp-dict-content .dict-lang-seg button { border: 1px solid var(--line, #ccc); border-radius: 12px; padding: 2px 10px; font-size: 11px; cursor: pointer; background: transparent; color: var(--dim); font-family: inherit; }
 .dp-dict-content .dict-lang-seg button.on { background: var(--gold, #c9a84c); color: #fff; border-color: var(--gold); }
