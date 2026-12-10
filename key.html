@@ -165,7 +165,7 @@
           <button class="help-q" data-help="#uv-aux-note" data-help-title="부가 데이터 초기화"></button>
         </div>
         <p class="backup-note help-note" id="uv-aux-note">정렬 끼어들기로 매칭이 어긋난 경우 사용합니다. 성경절 본문은 그대로 보존되고, 형광펜·즐겨찾기·암기체크 기록만 지워집니다.</p>
-        <button class="exchange-btn" style="margin-top:10px;width:100%;justify-content:center" onclick="window.open('verse-converter.html','_blank')">
+        <button class="exchange-btn web-tool" style="margin-top:10px;width:100%;justify-content:center" onclick="window.open('verse-converter.html','_blank')">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" style="margin-right:4px"><path d="M19 3H5a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2V5a2 2 0 00-2-2zm-7 14l-5-5 1.41-1.41L12 14.17l7.59-7.59L21 8l-9 9z"/></svg>성경절 데이터 변환
         </button>
       </div>
@@ -224,7 +224,7 @@
           <div class="settings-section">
             <div class="settings-section-title">🛠 모듈 빌더<button class="help-q" data-help="#module-make-note" data-help-title="모듈 빌더"></button></div>
             <p class="module-hint help-note" id="module-make-note">새 모듈을 직접 만들어 설치할 수 있습니다. 성경절 텍스트·오디오·이미지를 묶어 모듈 번들(.json)로 내보내세요.</p>
-            <a href="module-builder.html" target="_blank" style="display:block;text-align:center;padding:10px;background:rgba(201,168,76,.12);color:#c9a84c;border:1px solid rgba(201,168,76,.3);border-radius:10px;font-size:13px;font-weight:600;text-decoration:none;margin-top:6px">📦 모듈 빌더 열기 →</a>
+            <a class="web-tool" href="module-builder.html" target="_blank" style="display:block;text-align:center;padding:10px;background:rgba(201,168,76,.12);color:#c9a84c;border:1px solid rgba(201,168,76,.3);border-radius:10px;font-size:13px;font-weight:600;text-decoration:none;margin-top:6px">📦 모듈 빌더 열기 →</a>
           </div>
 
         </div>
@@ -388,7 +388,7 @@
               <li><b>순서 조정</b> — 모듈 카드의 ▲▼ 버튼으로 드롭다운 목록 순서를 바꿀 수 있습니다.</li>
               <li><b>모듈 내보내기</b> — ↓ 버튼으로 <code>.module.json</code> 파일 저장. 다른 기기나 다른 사람과 공유 가능.</li>
               <li><b>모듈 제거 / 재설치</b> — 제거 시 구절 데이터만 삭제되고 형광펜·암송 기록은 보존됩니다. 재설치하면 즉시 복구됩니다.</li>
-              <li><b>모듈 빌더</b> — 별도 도구(<code>module-builder.html</code>)로 나만의 기억절 모듈을 4단계로 제작합니다.
+              <li><b>모듈 빌더</b> — 별도 도구(<code>module-builder.html</code>)로 나만의 기억절 모듈을 4단계로 제작합니다. <b>브라우저(mbible.netlify.app)에서만</b> 엽니다 — 앱에는 들어 있지 않습니다.
                 <ul>
                   <li>1단계: 모듈 ID(영문), 제목(5개 언어), 테마 색상 설정</li>
                   <li>2단계: 언어별 구절 텍스트 붙여넣기 → 자동 파싱 (Bethlehem·파이프·블록 포맷 지원)</li>
@@ -893,6 +893,20 @@
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
     }
+    // 성경절 JSON 변환기·모듈 빌더는 웹(브라우저)에서만 — 앱에는 그 화면이 들어 있지 않다(v6.12.1, 2차 B4).
+    // 앱에서는 단추 대신 어디서 하는지 알린다
+    (function () {
+      var C = window.Capacitor;
+      var inApp = !!window.DESKTOP_EDITION || !!(C && typeof C.isNativePlatform === "function" && C.isNativePlatform());
+      if (!inApp) return;
+      document.querySelectorAll(".web-tool").forEach(function (el) {
+        var note = document.createElement("p");
+        note.className = "backup-note web-tool-note";
+        note.style.marginTop = "10px";
+        note.innerHTML = "이 도구는 <b>브라우저</b>에서 엽니다 — <b>mbible.netlify.app</b> 의 성경암송 › 설정";
+        el.replaceWith(note);
+      });
+    })();
     if (window.DESKTOP_EDITION) {
       var _e = document.getElementById("par-max-label");
       if (_e) _e.textContent = "4";
