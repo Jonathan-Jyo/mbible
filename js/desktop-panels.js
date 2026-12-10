@@ -499,10 +499,11 @@
     }
   }
 
+  // 검색칸으로 찾은 목록의 한 줄 → 그 절로. 예전에는 reader.html 에 없는 gotoBookChapter 를 불러 아무 일도 없었다(6.3.1)
+  //   스트롱코드를 눌러 연 목록과 같은 길(openConcVerse — 패널 모드면 본문을 그 절로 옮긴다)
   function gotoVerse(b, c, v) {
-    if (typeof gotoBookChapter === "function") {
-      gotoBookChapter(b, c, v);
-    }
+    if (typeof openConcVerse === "function") openConcVerse(b, c, v);
+    else if (typeof applyGoto === "function") applyGoto(b - 1, c, v, { atTop: true });
   }
 
   // ── 레이아웃 메뉴 ──
