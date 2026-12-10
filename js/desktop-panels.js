@@ -441,7 +441,7 @@
         try {
           const db = await openBdb(state.activeOrg);
           const t = bdbTable(db);
-          const r = db.exec('SELECT book, chapter, verse, btext FROM "' + t + '" WHERE btext LIKE \'%<W' + q + '>%\' ORDER BY book, chapter, verse');
+          const r = await db.exec('SELECT book, chapter, verse, btext FROM "' + t + '" WHERE btext LIKE \'%<W' + q + '>%\' ORDER BY book, chapter, verse');
           const rows = r.length ? r[0].values : [];
           if (rows.length === 0) {
             result.innerHTML = '<div style="padding:12px;font-size:13px;color:var(--dim)">성구를 찾지 못했습니다: ' + q + '</div>';

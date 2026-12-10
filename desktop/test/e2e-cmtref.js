@@ -14,6 +14,8 @@ module.exports = async function e2e({ app, mainWin, tj, dir }) {
     await tj.link(dir);
     await mainWin.loadURL("app://local/index.html"); await sleep(1500);
     await js("window.confirm = () => true; window.alert = () => {}; 1");
+    // DESKTOP_E2E_LAZY=1 이면 큰 자료를 필요한 쪽만 읽는 길로(v6.12.0) — 같은 시험을 두 길로 돌린다
+    if (process.env.DESKTOP_E2E_LAZY === "1") await js("localStorage.setItem('bible-db-lazy', '1'); 1");
     out.rereg = await js("Tojesus.reregister().then(r => JSON.parse(JSON.stringify(r.db)))");
     await js(`(async () => {
       const ids = (await BdbStore.list()).filter(x => x.id.startsWith("cmt:")).map(x => x.id);

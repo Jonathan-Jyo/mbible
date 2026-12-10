@@ -305,7 +305,8 @@ const DatasetImport = (() => {
     db.close();
     const id = PREFIX[kind] + name;
     if (await isOlderDuplicate(id, mtime)) return { ok: false, name, older: true };
-    await BdbStore.save(id, name, buf); recordMtime(id, mtime);
+    // 큰 자료(16MB 넘음 — 주석·원어·사전)는 Blob 으로 담는다 — 열 때 필요한 쪽만 읽을 수 있게(v6.12.0, js/sql-lazy.js)
+    await BdbStore.save(id, name, buf.byteLength >= 16 * 1048576 ? file.slice(0, file.size) : buf); recordMtime(id, mtime);
     if (bookTitle) saveTitle(id, bookTitle);
     return { ok: true, name, kind, id };
   }

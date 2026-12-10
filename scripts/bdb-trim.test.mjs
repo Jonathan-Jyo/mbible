@@ -17,7 +17,8 @@ function setup({ gb = 2, sizes = {}, state = {} } = {}) {
     _sqlDbs: {}, state, closed,
     navigator: { deviceMemory: gb },
     _act: () => {},
-    BdbStore: { getBytes: async (id) => ({ byteLength: sizes[id] || MB }) },
+    window: {},
+    BdbStore: { getRaw: async (id) => ({ byteLength: sizes[id] || MB }), getBytes: async (id) => ({ byteLength: sizes[id] || MB }) },
     Uint8Array: function () {},
     initSql: async () => ({ Database: function () { this.close = () => closed.push(this.id); } }),
     Date,
@@ -76,4 +77,12 @@ test("closeBdb 는 닫고 기록도 지운다", async () => {
   assert.equal(c._sqlDbs["bdb:k"], undefined);
   assert.equal(c._sqlUse["bdb:k"], undefined);
   c.closeBdb("bdb:없음");                          // 없는 것을 닫아도 탈이 없다
+});
+
+// v6.12.0 — 같은 자료를 두 곳에서 함께 열면 한 번만 연다
+test("같은 자료를 동시에 열어도 한 번만 꺼낸다", async () => {
+  const c = setup();
+  let n = 0; const orig = c.BdbStore.getRaw; c.BdbStore.getRaw = async (id) => { n++; return orig(id); };
+  const [a, b] = await Promise.all([c.openBdb("cmt:z"), c.openBdb("cmt:z")]);
+  assert.equal(a, b); assert.equal(n, 1);
 });

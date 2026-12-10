@@ -271,7 +271,7 @@
     const g = state._egw;
     const pid = (g.mode === "en") ? g.ids.en : (g.ids.ko || g.ids.en);
     let chapters = [];
-    try { chapters = egwChapters(await openBdb(pid), pid); } catch (e) { /* 장 구분이 없는 책 */ }
+    try { chapters = await egwChapters(await openBdb(pid), pid); } catch (e) { /* 장 구분이 없는 책 */ }
     if (!chapters.length) { showToast("이 책에는 장 구분이 없어 장을 찾을 수 없습니다"); return; }
     const ch = currentChapter(chapters, g.shown || g.page);
     showToast("화잇 오디오를 찾는 중…");
