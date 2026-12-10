@@ -79,7 +79,8 @@ test("update-key init 이 공개 열쇠를 목록 파일에 넣은 글은 불러
   const out = addPublicKey(src, k.pub, "열쇠 시험");
   const p = path.join(tmp(), "update-pubkey.js"); fs.writeFileSync(p, out);
   const list = require(p);
-  assert.equal(list.length, 1);
-  assert.equal(list[0].trim(), k.pub.trim());
-  assert.equal(require("../lib/update-pubkey.js").length, 0);   // 저장소의 목록은 아직 비어 있다(열쇠는 윈도우 PC 에서 만든다)
+  const repo = require("../lib/update-pubkey.js");               // 저장소의 목록(윈도우 PC 에서 init 한 뒤로는 열쇠가 들어 있다)
+  assert.equal(list.length, repo.length + 1);
+  assert.equal(list[list.length - 1].trim(), k.pub.trim());       // 새 열쇠는 맨 뒤에 더해진다
+  for (const pem of repo) assert.match(pem, /^-----BEGIN PUBLIC KEY-----\n[A-Za-z0-9+/=]+\n-----END PUBLIC KEY-----\n$/);
 });

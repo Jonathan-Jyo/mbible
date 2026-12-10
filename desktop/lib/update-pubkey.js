@@ -8,5 +8,7 @@
 //   · 공개 열쇠는 비밀이 아니다 — 저장소에 두어도 된다. 비밀 열쇠(update-key.pem)는 절대 넣지 않는다
 // ─────────────────────────────────────────────────────────────────────
 module.exports = [
+  // 열쇠 0a2ab79977b7d23e — 2026-12-10 Chambit-HPz800 에서 만듦
+  "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAQ85vpRHmUhj5RzG4u4OyptW9q8xk2PlgOlL3KHCjtJw=\n-----END PUBLIC KEY-----\n",
   // update-key.mjs init 이 이 줄 위에 공개 열쇠(PEM)를 더한다
 ];
