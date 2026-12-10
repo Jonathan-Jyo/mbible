@@ -1351,6 +1351,7 @@
 <script src="lib/sqljs/sql-wasm.js?v=2"></script>
 <script src="js/bdb-store.js?v=9"></script>
 <script src="js/sql-lazy.js?v=2"></script>
+<script src="js/org-split.js?v=1"></script>
 <script src="js/bible-db.js?v=6"></script>
 <script src="js/tags.js?v=16"></script>
 <script src="js/user-verses.js?v=8"></script>
@@ -1676,6 +1677,7 @@ function onReaderScroll() {
   savePosSoon();
 }
 async function showChapter() {
+  if (window.OrgSplit) OrgSplit.sync();   // 원어 보기를 떠나면 나란히 칸도 숨긴다(v6.13.0)
   clearSel();
   navRecordLeaving();   // 발자국: 화면이 바뀌기 전 상태를 기록
   const bookNum = state.bookIdx + 1;
@@ -1772,7 +1774,7 @@ async function onParOrgWord(ver, v, ti) {
   state._orgVerses = Object.values(byV);
   state.activeOrg = ver;   // 콘코던스·사전이 이 원어성경에서 찾는다(저장은 하지 않는다)
   if (state.concMode) { await openConc(v, ti); return; }
-  if (_concUsePanel() && DeskPanels.isConcOpen()) {
+  if (window.DESKTOP_EDITION && _concUsePanel() && DeskPanels.isConcOpen()) {
     const tk = (byV[v] && byV[v].tokens[ti]) || null;
     if (!tk) return;
     DeskPanels.setConcInput(tk.lang + tk.code);
@@ -3806,14 +3808,27 @@ function renderOriginalInline(koName) {
   const orgSel = orgs.length > 1
     ? `<select class="org-select-inline" onchange="selectOrgInline(this.value)">${orgs.map(o => `<option value="${escapeHtml(o.id)}"${o.id === state.activeOrg ? " selected" : ""}>${escapeHtml(o.name)}</option>`).join("")}</select>`
     : (orgs.length === 1 ? `<span class="org-name-inline">${escapeHtml(orgs[0].name)}</span>` : "");
-  const seg = `<div class="org-ctrl">${orgSel}<div class="org-gloss-seg" id="org-gloss-seg"><button data-g="win" class="${!state.orgGlossInline ? "on" : ""}" onclick="setOrgGloss(false)">새 창</button><button data-g="inline" class="${state.orgGlossInline ? "on" : ""}" onclick="setOrgGloss(true)">절 사이</button></div><button class="conc-btn${state.concMode ? " on" : ""}" id="conc-btn" onclick="toggleConcMode()">📚 성구사전</button></div>`;
+  const seg = `<div class="org-ctrl">${orgSel}<div class="org-gloss-seg" id="org-gloss-seg"><button data-g="win" class="${!state.orgGlossInline ? "on" : ""}" onclick="setOrgGloss(false)">새 창</button><button data-g="inline" class="${state.orgGlossInline ? "on" : ""}" onclick="setOrgGloss(true)">절 사이</button></div><button class="conc-btn${state.concMode ? " on" : ""}" id="conc-btn" onclick="toggleConcMode()">📚 성구사전</button>${window.OrgSplit && OrgSplit.usable() ? `<button class="conc-btn osp-btn" id="osp-btn" onclick="OrgSplit.toggle()" title="원어해설·성구사전을 나란히">⧉ 나란히</button>` : ""}</div>`;
   let html = `<div class="chapter-head">${koName} ${state.chapter}장 · 원어</div>` + seg;
   if (!state._orgVerses.length) html += `<div class="reader-msg">이 장의 원어 데이터가 없습니다.</div>`;
   else html += state._orgVerses.map(({ v, mode, tokens }) => _orgVerseHTML(v, mode, tokens)).join("");
   $("#reader").innerHTML = html; _applySyncScroll();
   updateNavButtons(); beginChapterWatch(); updateReadBadge();
+  if (window.OrgSplit) OrgSplit.sync();
 }
 async function onOrgWord(v, ti) {
+  // 나란히 보기(폰·태블릿, v6.13.0): 원어해설·성구사전 두 칸을 함께 바꾼다
+  if (window.OrgSplit && OrgSplit.active()) {
+    const verse = state._orgVerses.find(x => x.v === v);
+    const tk = verse ? verse.tokens[ti] : null;
+    if (!tk) return;
+    OrgSplit.setConcInput(tk.lang + tk.code);
+    state._strongVti = { v, ti };
+    _showStrongInPanel(tk);
+    await openConc(v, ti, { noNav: true });
+    if (state.orgGlossInline) await toggleInlineGloss(v, ti);
+    return;
+  }
   if (state.concMode) { await openConc(v, ti); return; }   // 성구사전 모드 우선
   // 데스크톱: 하단 콘코던스 패널이 열려 있으면 자동 연동 검색
   if (_concUsePanel() && typeof DeskPanels !== "undefined" && DeskPanels.isConcOpen()) {
@@ -3880,6 +3895,7 @@ async function toggleOrgMode() {
   if (!state.orgMode && _concIsOpen()) { state.concMode = false; _concHide(); }
   state._syncVerse = currentTopVerse();
   saveSettings();
+  if (window.OrgSplit) OrgSplit.sync();
   showChapter();
 }
 function setOrgGloss(inline) {
@@ -3923,25 +3939,32 @@ async function toggleInlineGloss(v, ti) {
 const CONC_PAGE = 200;
 const _concTextCache = {};   // `${version}|${b}|${c}` → { v: text }
 // desktop-panels.js 는 이 스크립트보다 늦게 실리므로 부를 때마다 판정한다
-function _concUsePanel() { return !!window.DESKTOP_EDITION && typeof DeskPanels !== "undefined"; }
+// 성구사전·원어사전을 그릴 칸 — 맥·윈도우는 데스크톱 칸(desktop-panels), 폰·태블릿은 나란히 칸(js/org-split.js, v6.13.0)
+function _panelHost() {
+  if (window.DESKTOP_EDITION && typeof DeskPanels !== "undefined") return DeskPanels;
+  if (window.OrgSplit && OrgSplit.active()) return OrgSplit;
+  return null;
+}
+function _concUsePanel() { return !!_panelHost(); }
 function _concTitle() {
+  if (_panelHost() === window.OrgSplit) return OrgSplit.getConcTitle();
   if (_concUsePanel()) { const b = DeskPanels.getConcBody(); return b ? b.parentElement.querySelector(".dp-panel-header .dp-ver-label") || b.parentElement.querySelector(".dp-panel-header span") : $("#conc-title"); }
   return $("#conc-title");
 }
 function _concBody() {
-  if (_concUsePanel()) { const b = DeskPanels.getConcBody(); return b || $("#conc-body"); }
+  if (_concUsePanel()) { const b = _panelHost().getConcBody(); return b || $("#conc-body"); }
   return $("#conc-body");
 }
 function _concShow() {
-  if (_concUsePanel()) { if (!DeskPanels.isConcOpen()) DeskPanels.openConcordancePanel(); return; }
+  if (_concUsePanel()) { const H = _panelHost(); if (!H.isConcOpen()) H.openConcordancePanel(); return; }
   $("#conc-overlay").classList.add("show");
 }
 function _concHide() {
-  if (_concUsePanel()) { DeskPanels.closeConcPanel(); return; }
+  if (_concUsePanel()) { _panelHost().closeConcPanel(); return; }
   $("#conc-overlay").classList.remove("show");
 }
 function _concIsOpen() {
-  if (_concUsePanel()) return DeskPanels.isConcOpen();
+  if (_concUsePanel()) return _panelHost().isConcOpen();
   return $("#conc-overlay").classList.contains("show");
 }
 function toggleConcMode() {
@@ -4101,7 +4124,7 @@ async function openConc(v, ti, opts) {
   //  · 원전분해 역본의 tk.gloss는 이미 정확한 단어 단위라 그대로 사용
   const gl = (tk.gloss && tk.gloss !== "_") ? tk.gloss : (tk.word ? tk.word.trim().split(/\s+/).pop() : "");
   _concShow();
-  if (_concUsePanel()) DeskPanels.setConcInput(code);
+  if (_concUsePanel()) _panelHost().setConcInput(code);
   const cBody = _concBody();
   if (cBody) cBody.innerHTML = `<div class="reader-msg" style="font-size:13px">찾는 중…</div>`;
   // 표제 정보(원어·음독·뜻) — 토큰에 없으면 원어사전(.dct)에서 보완
@@ -4152,7 +4175,7 @@ async function renderConcMore() {
       body = _concSnippetHTML(raw, _concMarks(raw, h.bt, tk.lang, tk.code, state._concTerms));
     } else body = `<span style="opacity:.6">(본문 없음)</span>`;
     const ab = IDX_ABBR[h.b - 1] || BOOKS[h.b - 1]?.[1] || "";
-    html += `<div class="conc-item" onclick="openConcVerse(${h.b},${h.c},${h.v})"><span class="conc-ref">${escapeHtml(ab)} ${h.c}:${h.v}</span><span class="conc-txt">${body}</span></div>`;
+    html += `<div class="conc-item" onclick="openConcVerse(${h.b},${h.c},${h.v},event)"><span class="conc-ref">${escapeHtml(ab)} ${h.c}:${h.v}</span><span class="conc-txt">${body}</span></div>`;
   }
   const old = document.getElementById("conc-more"); if (old) old.remove();
   list.insertAdjacentHTML("beforeend", html);
@@ -4171,7 +4194,9 @@ function concToStrong() {
   closeConc(); showStrong(p.v, p.ti);
 }
 // ── 2단계: 성구 보기(역본 선택) ──
-async function openConcVerse(b, c, v) {
+async function openConcVerse(b, c, v, ev) {
+  // 나란히 보기: 성구사전 칸 안에서 그 절을 펼친다 — 「본문으로 →」 를 눌러야 옮긴다(v6.13.0)
+  if (window.OrgSplit && OrgSplit.active()) { await _ospToggleVerse(b, c, v, ev); return; }
   // 데스크톱 패널 모드: 바로 본문 이동
   if (_concUsePanel() && typeof DeskPanels !== "undefined" && DeskPanels.isConcOpen()) {
     state.orgMode = false;
@@ -4205,6 +4230,37 @@ async function renderConcVerse() {
     + `<button class="concv-go" onclick="concGoto()">이동 →</button>`;
 }
 function closeConcVerse() { $("#concv-overlay").classList.remove("show"); }
+// 나란히 칸 안 성구 펼치기 — 역본을 골라 볼 수 있고, 「본문으로 →」 는 원어 보기를 그대로 둔 채 그 절로 간다
+async function _ospToggleVerse(b, c, v, ev) {
+  const item = ev && ev.currentTarget ? ev.currentTarget : null;
+  if (!item) return;
+  const open = item.nextElementSibling && item.nextElementSibling.classList.contains("osp-verse");
+  document.querySelectorAll("#osp .osp-verse").forEach(x => x.remove());
+  document.querySelectorAll("#osp .conc-item.osp-open").forEach(x => x.classList.remove("osp-open"));
+  if (open) return;
+  state._concVerse = { b, c, v };
+  item.classList.add("osp-open");
+  const box = document.createElement("div");
+  box.className = "osp-verse";
+  const users = await orderedUserVersions();
+  const opts = VERSIONS.map(([id, l]) => `<option value="${escapeHtml(id)}">${escapeHtml(l)}</option>`).join("")
+    + users.map(u => `<option value="${escapeHtml(u.id)}">${escapeHtml(u.name)}</option>`).join("");
+  box.innerHTML = `<select aria-label="역본">${opts}</select><div class="osp-vtext"></div><button class="osp-go">본문으로 →</button>`;
+  item.insertAdjacentElement("afterend", box);
+  const sel = box.querySelector("select");
+  sel.value = state.version;
+  const show = async () => {
+    const t = box.querySelector(".osp-vtext");
+    t.textContent = "불러오는 중…";
+    const map = await _concChapText(sel.value || state.version, b, c);
+    t.innerHTML = map[v] ? escapeHtml(map[v]) : '<span style="opacity:.6">이 역본에는 해당 절이 없습니다.</span>';
+  };
+  sel.addEventListener("change", show);
+  box.querySelector(".osp-go").addEventListener("click", async () => {
+    await applyGoto(b - 1, c, v, { atTop: true });   // 원어 보기·나란히 칸은 그대로 — 위 원어 성경이 그 장으로
+  });
+  await show();
+}
 async function concGoto() {
   const cv = state._concVerse; if (!cv) return;
   const listEntry = { type: "conc", tk: state._concTk, hits: state._concHits, terms: state._concTerms,
@@ -4246,7 +4302,7 @@ async function showStrong(v, ti) {
   state._strongVti = { v, ti };
 
   // 데스크톱 패널 모드: 하단에 성구사전(좌) + 원어사전(우) 동시 표시
-  if (_concUsePanel() && typeof DeskPanels !== "undefined") {
+  if (_concUsePanel()) {
     await openConc(v, ti, { noNav: true });
     _showStrongInPanel(tk);
     return;
@@ -4278,8 +4334,9 @@ async function showStrong(v, ti) {
   await renderStrongDict();
 }
 async function _showStrongInPanel(tk) {
-  DeskPanels.openDictPanel();
-  const el = DeskPanels.getDictBody();
+  const H = _panelHost(); if (!H) return;
+  H.openDictPanel();
+  const el = H.getDictBody();
   if (!el) return;
   const langKo = tk.lang === "G" ? "헬라어" : "히브리어";
   let html = `<div style="font-size:13px;color:var(--dim);margin-bottom:8px">${langKo} <b style="color:var(--gold)">${tk.lang}${tk.code}</b></div>`;
@@ -6814,7 +6871,7 @@ $("#cmt-overlay").addEventListener("click", e => { if (e.target === $("#cmt-over
 $("#org-overlay").addEventListener("click", e => { if (e.target === $("#org-overlay")) closeOriginal(); });
 $("#egw-overlay").addEventListener("click", e => { if (e.target === $("#egw-overlay")) closeEgw(); });
 $("#strong-overlay").addEventListener("click", e => { if (e.target === $("#strong-overlay")) closeStrong(); });
-if (!_concUsePanel()) $("#conc-overlay").addEventListener("click", e => { if (e.target === $("#conc-overlay")) closeConc(); });
+if (!window.DESKTOP_EDITION) $("#conc-overlay").addEventListener("click", e => { if (e.target === $("#conc-overlay")) closeConc(); });
 $("#concv-overlay").addEventListener("click", e => { if (e.target === $("#concv-overlay")) closeConcVerse(); });
 $("#add-overlay").addEventListener("click", e => { if (e.target === $("#add-overlay")) closeAddModal(); });
 
