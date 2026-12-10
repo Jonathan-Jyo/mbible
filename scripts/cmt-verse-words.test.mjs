@@ -9,7 +9,12 @@ const win = {};
 vm.runInNewContext(fs.readFileSync(new URL("../js/cmt-verse-words.js", import.meta.url), "utf8"), { window: win });
 const src = fs.readFileSync(new URL("../reader.html", import.meta.url), "utf8");
 const BOOKS = [...src.slice(src.indexOf("const BOOKS = ["), src.indexOf("const KO_ABBR")).matchAll(/\["[0-9A-Z]{3}","([^"]+)"\]/g)].map(m => m[1]);
-const ABBR = JSON.parse(src.match(/const KO_ABBR = (\{.*?\});/)[1].replace(/'/g, '"'));
+// KO_ABBR 는 별칭을 더하는 계산식이라(v6.7.0) 글자로 떼어 읽지 않고 reader.html 의 식을 그대로 돌린다
+const ABBR = (() => {
+  const i = src.indexOf("const BOOKS ="), j = src.indexOf("const KO_ABBR ="), k = src.indexOf("})();", j) + 5;
+  const c = {}; vm.createContext(c); vm.runInContext(src.slice(i, src.indexOf("];", i) + 2) + "\n" + src.slice(j, k) + "\nglobalThis.K = KO_ABBR;", c);
+  return JSON.parse(JSON.stringify(c.K));
+})();
 const CHAP = JSON.parse(src.match(/const CHAP_COUNTS = (\[.*?\]);/)[1]);
 const S = win.CmtVerseWords.create({ books: BOOKS, abbr: ABBR, chapCounts: CHAP });
 const IDX = {}; for (const [ab, i] of Object.entries(ABBR)) if (!(i in IDX) || ab.length < IDX[i].length) IDX[i] = ab;
