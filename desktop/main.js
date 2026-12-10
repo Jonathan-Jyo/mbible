@@ -17,6 +17,8 @@ const { createTojesus } = require("./lib/tojesus.js");
 const { createHymnTree } = require("./lib/hymn-tree.js");
 const { createRelay } = require("./lib/engine-relay.js");
 const updater = require("./lib/updater.js");
+const updateSign = require("./lib/update-sign.js");      // 설치 파일 서명 확인(v6.14.0)
+const UPDATE_KEYS = require("./lib/update-pubkey.js");
 
 app.commandLine.appendSwitch("enable-features", "StorageAccessAPI");
 
@@ -429,6 +431,14 @@ async function pickUpdateFile() {
   await askAndInstall(c);
 }
 async function askAndInstall(hit) {
+  // 서명부터(v6.14.0) — 앱에 공개 열쇠가 있으면, 설치 파일 옆 .sig 가 맞는 것만 묻는다. 맞지 않으면 설치하지 않는다
+  const pre = await updateSign.precheck(hit.abs, UPDATE_KEYS);
+  if (!pre.ok) {
+    await dialog.showMessageBox(mainWin, { type: "warning", title: "업데이트", message: `v${hit.version} 설치 파일을 확인하지 못했습니다`,
+      detail: `${pre.why}\n설치 파일: ${hit.abs}\n\n앱 안 업데이트는 서명이 맞는 설치 파일만 씁니다. 믿을 수 있는 파일이면 그 파일을 두 번 눌러 직접 설치하세요.`,
+      buttons: ["확인"] });
+    return;
+  }
   const mb = Math.round(hit.size / 1048576);
   const r = await dialog.showMessageBox(mainWin, {
     type: "info", title: "업데이트", message: `새 판 v${hit.version} 이 있습니다`,
@@ -442,6 +452,13 @@ async function askAndInstall(hit) {
   let staged;
   try { staged = await updater.stageInstaller(hit.abs); }
   catch (e) { dialog.showErrorBox("업데이트", "설치 파일을 준비하지 못했습니다: " + ((e && e.message) || e)); return; }
+  // 옮긴 파일의 지문이 서명과 같은가 — 옮기는 사이 바뀌거나 받다 끊긴 파일이면 설치하지 않는다
+  const fin = await updateSign.verifyStaged(staged, pre);
+  if (!fin.ok) {
+    try { require("node:fs").unlinkSync(staged); } catch (e) { /* 그만 */ }
+    dialog.showErrorBox("업데이트", "설치 파일이 서명과 맞지 않아 설치하지 않았습니다: " + fin.why);
+    return;
+  }
   // 관리자 확인 창을 거쳐 설치 파일을 띄운다 — 정말 시작됐을 때만 앱을 끝낸다([아니요]면 그대로 쓴다)
   const started = await updater.launchInstaller(staged);
   if (!started) {
