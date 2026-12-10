@@ -586,6 +586,7 @@
   .org-ctrl-sep { color: var(--line); }
   /* 성구사전(concordance) */
   .conc-btn { margin-left: auto; flex-shrink: 0; background: var(--bg2); border: 1px solid var(--line); color: var(--dim); font-family: inherit; font-size: 12px; font-weight: 700; padding: 6px 10px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+  .conc-sum .conc-ver { color: var(--dim); font-weight: 400; font-size: 0.92em; }
   .conc-btn.on { background: rgba(201,168,76,0.22); border-color: var(--gold); color: var(--gold); }
   .conc-sum { padding: 10px 16px; font-size: 13px; color: var(--dim); border-bottom: 1px solid var(--line); }
   .conc-sum b { color: var(--gold); font-size: 15px; }
@@ -4106,6 +4107,21 @@ function _concCands(bt, lang, code, terms) {
   } catch (e) { /* 원어 자료를 못 읽으면 사전 뜻만 */ }
   return [...(exact ? [exact, ..._koTerms(exact)] : []), ...(codedLast ? [codedLast] : []), ...(terms || [])];
 }
+// 성구 줄 본문의 역본 — 원어 자료(코드역본 .sdb)와 짝인 내장 역본(v6.13.1, 대표 요청 12-10)
+//  원어 코드는 그 역본의 낱말에 붙어 있다(개역개정S 의 H559 = 「이르시되」). 읽는 역본이 다르면(개역한글 「가라사대」)
+//  칠할 낱말을 못 찾아 H559 는 69% 만 칠해졌다. 짝 역본으로 보이면 거의 100%.
+//  짝이 없는 자료(KJV_S · 원전분해 등)나 이 판에 없는 역본이면 읽는 역본 그대로
+const ORG_PAIR = [[/개역\s*개정/, "ko_gae"], [/개역\s*한글/, "ko_han"], [/새\s*번역/, "ko_new"], [/NKJV/i, "en_nkjv"], [/\bESV/i, "en_esv"]];
+function _concTextVersion(orgId) {
+  const id = orgId || state.activeOrg || "";
+  const name = String(BdbStore.nameOf(id)).normalize("NFC");
+  // 내장 역본은 목록에서 뺀 것(개역개정 등)도 자료는 있다 — 가벼운 판만 새번역·번체를 덜어 낸다(scripts/build-light.sh)
+  const has = (v) => (v in VER_LABEL) && !(window.LIGHT_EDITION && (v === "ko_new" || v === "zh_trad"));
+  for (const [re, v] of ORG_PAIR) {
+    if (re.test(name) && has(v)) return v;
+  }
+  return state.version;
+}
 async function _concChapText(version, b, c) {
   const key = `${version}|${b}|${c}`;
   if (_concTextCache[key]) return _concTextCache[key];
@@ -4144,7 +4160,8 @@ async function openConc(v, ti, opts) {
     const rows = r.length ? r[0].values : [];
     state._concHits = rows.map(([b, c, vv, bt]) => ({ b: +b, c: +c, v: +vv, bt }));
     state._concShown = 0;
-    const sum = `<div class="conc-sum">${origW ? `<b>${escapeHtml(origW)}</b> ` : ""}${translit ? escapeHtml(translit) + " · " : ""}${meaning ? escapeHtml(meaning) + " · " : ""}${escapeHtml(code)} — 총 <b>${state._concHits.length}</b>회</div>`;
+    const cver = _concTextVersion();
+    const sum = `<div class="conc-sum">${origW ? `<b>${escapeHtml(origW)}</b> ` : ""}${translit ? escapeHtml(translit) + " · " : ""}${meaning ? escapeHtml(meaning) + " · " : ""}${escapeHtml(code)} — 총 <b>${state._concHits.length}</b>회<span class="conc-ver"> · ${escapeHtml(verNameShort(cver))} 본문</span></div>`;
     state._concHead = sum;
     const cb = _concBody(); if (cb) cb.innerHTML = sum + `<div id="conc-list"></div>`;
     await renderConcMore();
@@ -4156,7 +4173,7 @@ async function renderConcMore() {
   const list = $("#conc-list"); if (!list) return;
   const tk = state._concTk; if (!tk) return;
   const slice = state._concHits.slice(state._concShown, state._concShown + CONC_PAGE);
-  const ver = state.version;
+  const ver = _concTextVersion();   // 원어 자료와 짝인 역본(v6.13.1)
   // 온라인 속도: 필요한 책/장 본문을 "병렬"로 미리 로드(순차 await 워터폴 제거)
   //  · 내장 역본은 책 단위 JSON(1MB±)을 네트워크로 받으므로 순차 대기가 곧 지연
   const needs = [...new Set(slice.map(h => `${h.b}|${h.c}`))].filter(k => !_concTextCache[`${ver}|${k}`]);
