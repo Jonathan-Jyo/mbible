@@ -248,7 +248,10 @@ const Tojesus = (() => {
     // 구역 폴더 밖에 둔 것(v5.47.0) — tojesus 에 다 넣기만 해도 쓰게. 자료 파일은 확장자로 알아 들이고,
     //   압축은 받은 압축처럼 풀지 묻고(풀면 제자리로 나뉜다), 음원은 어느 구역인지 알 수 없어 알리기만 한다
     const loose = { db: [], zip: [], audio: [] };
+    const broken = new Map();                      // 이름이 깨진 폴더(A3, v6.6.0) → 그 안 파일 수 — 들이지도 담지도 않고 알리기만
     for (const f of sc.files || []) {
+      const bp = D().brokenPath ? D().brokenPath(f.path) : null;
+      if (bp) { broken.set(bp, (broken.get(bp) || 0) + 1); continue; }
       const seg = f.path.split("/");
       const area = pathKey(seg[0]);                // 「Bethlehem」「PRAISE」도 그 구역 — 대소문자를 가릴 까닭이 없다(v5.42.0)
       if (seg.length >= 2 && by[area]) { by[area].push(f); continue; }
@@ -257,6 +260,7 @@ const Tojesus = (() => {
       else if (k) stray.push(f.path);              // 맨 위 안내(00_읽어주세요.md)·표지(tojesus.json)는 말하지 않는다
     }
     const rep = { at: Date.now(), where: st.where, path: st.path, way: st.way, cut: !!sc.cut, stray, tidy,
+      broken: [...broken].map(([path, n]) => ({ path, n })),
       db: { added: 0, same: 0, failed: [], gone: [], epubs: 0, pdfs: 0, scans: [] }, packs: 0, hymn: null, praise: {}, audio: {}, inbox: [], quota: false };
 
     // ① 자료 → 앱 안으로(새것만). 날짜로 먼저 견주어 같은 것은 읽지도 않는다
@@ -532,6 +536,7 @@ const TojesusUI = (() => {
     if (r.praise.gone) bits.push(`🚫 찬양 원본 없음 ${r.praise.gone}`);
     if (r.db.gone && r.db.gone.length) bits.push(`폴더에 없는 자료 ${r.db.gone.length}`);
     if (r.loose && r.loose.db) bits.push(`구역 폴더 밖에 둔 자료 ${r.loose.db}개도 살펴봄`);
+    if (r.broken && r.broken.length) bits.push(`⚠ 이름이 깨진 폴더 ${r.broken.length}곳 — 읽지 않음`);
     if (r.tidy && r.tidy.moved) bits.push(`제자리로 옮김 ${r.tidy.moved}개`);
     if (r.tidy && r.tidy.kept && r.tidy.kept.length) bits.push(`자리에 같은 이름이 있어 옮기지 않음 ${r.tidy.kept.length}개`);
     if (r.legacyEgw) bits.push(`옛 egwbooks 폴더의 책 ${r.legacyEgw}권 — 지금도 읽습니다(그대로 두기로 고르셨거나 옮기지 못함)`);
@@ -569,6 +574,9 @@ const TojesusUI = (() => {
       if (la.length) notes.push(`어느 구역인지 알 수 없는 음원 ${la.length}개 — 읽지 않았습니다:\n` + la.slice(0, 5).map(x => "· " + x).join("\n") +
         "\n\n찬양이면 praise/, 설교·오디오북이면 audiosermon/, 성경 오디오면 audiobible/ 에 넣고 재등록하세요.");
       if (r.stray.length) notes.push(`읽지 않은 파일 ${r.stray.length}개(자료·음원·압축이 아님):\n` + r.stray.slice(0, 5).map(x => "· " + x).join("\n"));
+      if (r.broken && r.broken.length) notes.push(`이름이 깨진 폴더·파일 ${r.broken.length}곳(안의 파일 ${r.broken.reduce((a, b) => a + b.n, 0)}개)은 읽지도 담지도 않았습니다:\n` +
+        r.broken.slice(0, 5).map(x => `· ${x.path} (${x.n}개)`).join("\n") + (r.broken.length > 5 ? `\n… 외 ${r.broken.length - 5}곳` : "") +
+        "\n\n맥에서 만든 압축을 태블릿 「내 파일」로 풀면 한글 이름이 이렇게 깨집니다. 깨진 폴더를 지우고, 바른 폴더를 그대로 복사하거나 앱의 🗜 압축파일 넣기로 푸세요.");
       if (r.tidy && r.tidy.failed && r.tidy.failed.length) notes.push(`제자리로 옮기지 못한 파일 ${r.tidy.failed.length}개(지금 자리에서 그대로 읽습니다):\n` + r.tidy.failed.slice(0, 5).map(x => "· " + x).join("\n"));
       if (r.cut) notes.push("파일이 너무 많아 앞부분만 훑었습니다.");
       if (notes.length) alert(notes.join("\n\n"));
