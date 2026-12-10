@@ -16,6 +16,7 @@ const { handle } = require("./lib/app-protocol.js");
 const { createTojesus } = require("./lib/tojesus.js");
 const { createHymnTree } = require("./lib/hymn-tree.js");
 const { createRelay } = require("./lib/engine-relay.js");
+const updater = require("./lib/updater.js");
 
 app.commandLine.appendSwitch("enable-features", "StorageAccessAPI");
 
@@ -381,10 +382,66 @@ function buildMenu() {
       { label: "📧 문의 메일 보내기", click: () => shell.openExternal(`mailto:imotungi@gmail.com?subject=${encodeURIComponent(`항상예수께로 ${isMac ? "맥" : "윈도우"} v${APP_VER} 문의`)}`) },
       { label: "📁 앱 데이터 폴더 열기", click: () => shell.openPath(app.getPath("userData")) },
       { type: "separator" },
+      ...(isMac ? [] : [
+        { label: "🔄 업데이트 확인…", click: () => checkForUpdate({ manual: true }).catch(e => dialog.showErrorBox("업데이트", String(e && e.message || e))) },
+        { label: "📦 업데이트 설치 파일 직접 고르기…", click: () => pickUpdateFile().catch(e => dialog.showErrorBox("업데이트", String(e && e.message || e))) },
+        { type: "separator" }
+      ]),
       { label: "ℹ 항상예수께로 정보", click: showAbout }
     ] }
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+// ── 업데이트(윈도우) — lib/updater.js. 새 판 설치 파일을 찾아 묻고, 같은 자리에 덮어 설치한 뒤 다시 켠다(v6.4.5 윈도우 전용) ──
+const UPDATE_SKIP = "updateSkip", UPDATE_DIR = "updateDir";
+function updateSearchDirs() {
+  const extra = [store.get(UPDATE_DIR), ...String(process.env.DESKTOP_UPDATE_DIRS || "").split(";")].filter(Boolean);
+  return updater.updateDirs({ downloads: app.getPath("downloads"), desktop: app.getPath("desktop"), tojesusDir: tj && tj.dir(), extra });
+}
+async function checkForUpdate({ manual = false } = {}) {
+  if (process.platform !== "win32") return;
+  const dirs = updateSearchDirs();
+  const hit = await updater.findUpdate(dirs, APP_VER);
+  if (!hit) {
+    if (!manual) return;
+    const r = await dialog.showMessageBox(mainWin, { type: "info", title: "업데이트 확인", message: `최신 판입니다 (v${APP_VER})`,
+      detail: "더 높은 판의 설치 파일(항상예수께로-윈도우-x.y.z-x64.exe)을 찾지 못했습니다.\n\n살펴본 곳:\n" + dirs.map(d => "· " + d).join("\n") +
+        "\n\n새 판을 다른 곳에 받아 두셨으면 [설치 파일 고르기]로 직접 고르세요.",
+      buttons: ["확인", "설치 파일 고르기…"], defaultId: 0, cancelId: 0, noLink: true });
+    if (r.response === 1) await pickUpdateFile();
+    return;
+  }
+  if (!manual && store.get(UPDATE_SKIP) === hit.version) return;   // 「이 판은 건너뛰기」한 판은 저절로 다시 묻지 않는다
+  await askAndInstall(hit);
+}
+async function pickUpdateFile() {
+  if (mainWin && !mainWin.isDestroyed()) { mainWin.show(); mainWin.focus(); }
+  const r = await dialog.showOpenDialog(mainWin, { title: "업데이트 설치 파일 고르기", buttonLabel: "고르기", properties: ["openFile"],
+    filters: [{ name: "항상예수께로 윈도우 설치 파일", extensions: ["exe"] }] });
+  if (r.canceled || !r.filePaths.length) return;
+  const c = await updater.checkInstaller(r.filePaths[0], APP_VER);
+  if (!c.ok) { await dialog.showMessageBox(mainWin, { type: "warning", title: "업데이트", message: "이 파일로는 업데이트하지 않습니다", detail: c.why, buttons: ["확인"] }); return; }
+  store.set(UPDATE_DIR, path.dirname(c.abs));   // 다음부터는 이 폴더도 저절로 살핀다
+  await askAndInstall(c);
+}
+async function askAndInstall(hit) {
+  const mb = Math.round(hit.size / 1048576);
+  const r = await dialog.showMessageBox(mainWin, {
+    type: "info", title: "업데이트", message: `새 판 v${hit.version} 이 있습니다`,
+    detail: `지금 판 v${APP_VER}\n설치 파일: ${hit.abs} (${mb}MB)\n\n` +
+      "[지금 업데이트]를 누르면 앱이 닫히고, 지금 설치된 자리에 덮어 설치한 뒤 다시 켜집니다.\n" +
+      "· 바탕화면·시작 메뉴·작업 표시줄 아이콘은 그대로입니다\n· 형광펜·묵상·기도 등 기록은 그대로 남습니다\n" +
+      "· 관리자 확인 창(이 앱이 디바이스를 변경하도록 허용…)이 뜨면 [예]를 누르세요",
+    buttons: ["지금 업데이트", "나중에", "이 판은 건너뛰기"], defaultId: 0, cancelId: 1, noLink: true });
+  if (r.response === 2) { store.set(UPDATE_SKIP, hit.version); return; }
+  if (r.response !== 0) return;
+  let staged;
+  try { staged = await updater.stageInstaller(hit.abs); }
+  catch (e) { dialog.showErrorBox("업데이트", "설치 파일을 준비하지 못했습니다: " + ((e && e.message) || e)); return; }
+  updater.launchInstaller(staged);
+  quitting = true;
+  app.quit();   // 설치 파일이 앱 파일을 덮으려면 앱이 먼저 끝나야 한다
 }
 
 // ── 시스템 트레이 (윈도우) ──
@@ -445,6 +502,10 @@ app.whenReady().then(() => {
   createTray();
   createEngine();
   createMain();
+  // 켤 때 한 번 새 판을 살핀다(조용히 — 없으면 아무 말 없다). 설치된 앱에서만 — 개발 실행은 DESKTOP_UPDATE_DIRS 로 시험할 때만
+  if (process.platform === "win32" && !SMOKE && !E2E && (app.isPackaged || process.env.DESKTOP_UPDATE_DIRS)) {
+    setTimeout(() => checkForUpdate().catch(e => console.error("[desktop] 업데이트 확인 실패", e)), 12000);
+  }
   if (SMOKE) smoke().catch(e => { console.error(e); app.exit(1); });
   if (E2E) mainWin.webContents.once("did-finish-load", () => {
     // 설치본에는 test/ 가 없다 — 꺼지지 말고 까닭을 알리고 끝낸다(최종 검토 M-6)
