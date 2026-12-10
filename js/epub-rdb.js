@@ -85,6 +85,13 @@
     return names;
   }
 
+  // 한글 책의 목차에 epub 을 만드는 프로그램이 붙인 영어 이름(A8, v6.10.0) — 시험 epub 18권 중 16권이 「Title Page」.
+  //   정확히 그 이름일 때만, 한글 책일 때만 우리말로. 그 밖의 목차 이름은 epub 안의 이름 그대로(원칙)
+  const GENERIC_TOC = { "title page": "표지", "cover": "표지", "table of contents": "목차", "contents": "목차", "copyright": "판권", "copyright page": "판권" };
+  function tocName(name, korean) {
+    const k = String(name || "").trim().toLowerCase();
+    return korean && GENERIC_TOC[k] ? GENERIC_TOC[k] : name;
+  }
   async function convert(buf, opt) {
     const o = opt || {};
     if (typeof JSZip === "undefined") throw new Error("압축 도구(JSZip)가 없습니다");
@@ -131,7 +138,11 @@
              "CREATE INDEX Epage ON Egw (page);");
       db.run("BEGIN");
       const st = db.prepare("INSERT INTO Egw VALUES ('', ?, ?, ?)");
-      pages.forEach((pg, i) => st.run([i + 1, pg.chapter, pg.text]));
+      // 본문이 한글 책인가 — 한글이 글자의 30% 넘게
+      const sample = pages.slice(0, 40).map(p => p.text).join(" ");
+      const ko = (sample.match(/[가-힣]/g) || []).length, latin = (sample.match(/[A-Za-z]/g) || []).length;
+      const korean = ko > 0 && ko >= (ko + latin) * 0.3;
+      pages.forEach((pg, i) => st.run([i + 1, tocName(pg.chapter, korean), pg.text]));
       st.free();
       db.run("INSERT INTO Meta VALUES ('', '', ?, 'seq', 'ref')", [pages.length]);
       db.run("INSERT INTO Book VALUES ('', ?, ?, 'epub')", [lang, title]);
@@ -140,5 +151,5 @@
     } finally { db.close(); }
   }
 
-  window.EpubRdb = { convert, textOf, PAGE_CHARS };
+  window.EpubRdb = { convert, textOf, tocName, PAGE_CHARS };
 })();
