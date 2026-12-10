@@ -27,6 +27,12 @@
   - **매일찬양 「tojesus 에서 담기」도 깨진 폴더의 곡을 후보에서 뺀다**(따로 폴더를 읽기 때문 — js/praise-app.js) · 제자리 옮기기(A1)도 깨진 이름은 옮기지 않는다
 - 시험: npm run test:broken 4 · 데스크톱 실물 시험 DESKTOP_E2E_CASE=broken(깨진 찬양 폴더·깨진 성경 자료 → 알림, 담기 후보 정상 1곡, 들이지 않음)
 
+## v6.5.5 — 2026-12-10 · 윈도우 전용(맥 6.5.0 위, code 198 그대로)
+- **앱 안 업데이트가 「A JavaScript error occurred in the main process — spawn … EACCES」로 멈추던 것** — 설치 파일은 모든 사용자(Program Files) 설치라 관리자 권한을 요구하는데, 앱이 그냥 spawn 해 윈도우가 확인 창 없이 거절했다(6.4.5 에서 6.5.0 으로 올리다 실제로 남). 이제 관리자 확인 창을 띄우는 길(PowerShell Start-Process -Verb RunAs)로 띄우고, **정말 시작됐을 때만 앱을 끝낸다** — [아니요]면 「업데이트를 하지 않았습니다」로 알리고 그대로 쓴다. desktop/lib/updater.js launchInstaller · elevateCommand
+- 임시 폴더에 복사해 둔 설치 파일 사본은 다음에 켤 때 치운다(한 시간 지난 것, cleanupStaged)
+- 6.4.5 · 6.5.0 이 깔린 PC 는 이 고침이 없어 앱 안 업데이트가 안 된다 — 이번 한 번은 6.5.5 설치 파일을 직접 실행(바로가기·고정은 6.4.5 부터의 설치 설정으로 그대로)
+- 시험: desktop npm test 70(새 3)
+
 ## v6.5.0 · light v3.52.0 · mini v4.42.0 — 2026-12-10
 2차 목록 A1 — 옛 자리·구역 밖 자료를 재등록이 묻고 제자리로
 - **재등록이 「제자리로 옮길까요?」 한 번 묻고 옮긴다**: 옛 `egwbooks/` 의 책(.wdb·.rdb·.epub·.pdf) → `ebooks/egw/<KR·EN·ID·CN·JP>/` · `ebooks/ref/`, 구역 폴더 밖(맨 위·아무 폴더)의 자료 파일(성경·주석·사전·찬미가 자료·책) → 제자리. 목록(8개까지)을 보이고 [확인]이면 옮기고, 결과에 「제자리로 옮김 N개」

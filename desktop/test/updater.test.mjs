@@ -61,3 +61,30 @@ test("설치 설정 — 같은 자리에 덮어 설치(바로가기·작업 표�
   assert.equal(pkg.build.nsis.allowToChangeInstallationDirectory, false);   // true 면 덮어 설치 때 바로가기를 지웠다 다시 만든다(고정 아이콘이 끊긴다)
   assert.equal(pkg.build.nsis.perMachine, true);                            // 모든 사용자 한 벌 — 사용자별로 두 벌 생기지 않게
 });
+
+// v6.5.5 — 설치 파일은 관리자 권한을 요구한다. 그냥 spawn 하면 EACCES(6.4.5 에서 실제로 남) — 확인 창(RunAs)으로 띄운다
+test("설치 파일 띄우기 — 관리자 확인 창(RunAs) · 조용히 덮어 설치 · 다시 켜기, 따옴표가 든 경로도", () => {
+  const c = U.elevateCommand("C:\Temp\it's\AlwaysToJesus-update-1.exe");
+  assert.match(c, /-Verb RunAs/);
+  assert.match(c, /'\/S','--updated','--force-run'/);
+  assert.match(c, /'C:\Temp\it''s\AlwaysToJesus-update-1\.exe'/);
+});
+
+test("띄우기 결과 — 시작됐을 때만 true, [아니요]·실행 실패는 false(앱을 끝내지 않는다)", async () => {
+  const { EventEmitter } = await import("node:events");
+  const fake = (code, err) => () => { const e = new EventEmitter(); setTimeout(() => (err ? e.emit("error", err) : e.emit("exit", code)), 1); return e; };
+  assert.equal(await U.launchInstaller("x.exe", fake(0)), true);
+  assert.equal(await U.launchInstaller("x.exe", fake(1)), false);
+  assert.equal(await U.launchInstaller("x.exe", fake(null, new Error("EACCES"))), false);
+  assert.equal(await U.launchInstaller("x.exe", () => { throw new Error("spawn EACCES"); }), false);
+});
+
+test("임시 폴더의 지난 설치 파일 사본은 한 시간 지나면 치운다", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "desk-upd4-"));
+  const old = path.join(root, "AlwaysToJesus-update-1.exe"); fs.writeFileSync(old, "MZ");
+  const fresh = path.join(root, "AlwaysToJesus-update-2.exe"); fs.writeFileSync(fresh, "MZ");
+  const other = path.join(root, "다른파일.exe"); fs.writeFileSync(other, "MZ");
+  const t = Date.now(); fs.utimesSync(old, new Date(t - 2 * 3600e3), new Date(t - 2 * 3600e3));
+  assert.equal(await U.cleanupStaged(root, t), 1);
+  assert.ok(!fs.existsSync(old) && fs.existsSync(fresh) && fs.existsSync(other));
+});

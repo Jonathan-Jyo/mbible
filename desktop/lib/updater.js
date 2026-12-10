@@ -83,10 +83,39 @@ async function stageInstaller(abs, tmpDir = os.tmpdir()) {
   return dst;
 }
 
-/** 조용히 덮어 설치하고 끝나면 앱을 다시 켜게 띄운다 — 부른 쪽은 곧바로 앱을 끝내야 한다 */
-function launchInstaller(exe) {
-  const child = spawn(exe, ["/S", "--updated", "--force-run"], { detached: true, stdio: "ignore", windowsHide: false });
-  child.unref();
+/** PowerShell 한 줄 — 관리자 확인 창을 띄워(RunAs) 설치 파일을 조용히 실행한다. 확인 창에서 [아니요]면 실패(1) */
+function elevateCommand(exe) {
+  const q = String(exe).replace(/'/g, "''");
+  return `try { Start-Process -FilePath '${q}' -ArgumentList '/S','--updated','--force-run' -Verb RunAs -ErrorAction Stop; exit 0 } catch { exit 1 }`;
+}
+/**
+ * 조용히 덮어 설치하고 끝나면 앱을 다시 켜게 띄운다. 설치 파일이 실제로 시작됐으면 true — 그때만 부른 쪽이 앱을 끝낸다.
+ *   설치 파일은 모든 사용자(Program Files) 설치라 관리자 권한을 요구한다. 그냥 spawn 하면 윈도우가 확인 창 없이
+ *   거절한다(EACCES — v6.4.5 에서 실제로 남, 「A JavaScript error occurred in the main process」). 확인 창을 띄우는
+ *   ShellExecute(RunAs)로 — PowerShell Start-Process -Verb RunAs 가 그 길이다
+ */
+function launchInstaller(exe, run = spawn) {
+  return new Promise((resolve) => {
+    let child;
+    try {
+      child = run("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", elevateCommand(exe)],
+        { windowsHide: true, stdio: "ignore" });
+    } catch (e) { resolve(false); return; }
+    child.on("error", () => resolve(false));
+    child.on("exit", (code) => resolve(code === 0));
+  });
 }
 
-module.exports = { parseVer, cmpVer, verOfName, updateDirs, findUpdate, checkInstaller, stageInstaller, launchInstaller, NAME_RE };
+/** 지난 업데이트 때 임시 폴더에 복사해 둔 설치 파일을 치운다(설치가 아직 돌고 있을 수 있어 한 시간 넘은 것만) */
+async function cleanupStaged(tmpDir = os.tmpdir(), now = Date.now()) {
+  let names; try { names = await fsp.readdir(tmpDir); } catch (e) { return 0; }
+  let n = 0;
+  for (const name of names) {
+    if (!/^AlwaysToJesus-update-\d+\.exe$/.test(name)) continue;
+    const p = path.join(tmpDir, name);
+    try { const st = await fsp.stat(p); if (now - st.mtimeMs > 3600e3) { await fsp.unlink(p); n++; } } catch (e) { /* 쓰는 중이거나 이미 없음 */ }
+  }
+  return n;
+}
+
+module.exports = { parseVer, cmpVer, verOfName, updateDirs, findUpdate, checkInstaller, stageInstaller, launchInstaller, elevateCommand, cleanupStaged, NAME_RE };
