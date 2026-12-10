@@ -163,6 +163,12 @@ const DatasetImport = (() => {
   const saveMtimes = (m) => { try { localStorage.setItem(LS_MTIME, JSON.stringify(m)); } catch (e) {} };
   const recordMtime = (id, mtime) => { const m = loadMtimes(); m[id] = mtime || 0; saveMtimes(m); };
   const forgetMtime = (id) => { const m = loadMtimes(); delete m[id]; saveMtimes(m); };
+  // PDF·epub 을 앱 안 꼴로 바꾸는 방식의 판(v6.10.0) — 바꾸는 방식이 나아지면(A7 끊긴 낱말 · A8 목차 이름) 파일 날짜가 같아도
+  //   다음 재등록 때 한 번 다시 바꾼다. 올릴 때만 이 숫자를 키운다
+  const CONVERT_VER = 2;
+  const LS_CONV = "bible-bdb-convver";
+  const convVers = () => { try { return JSON.parse(localStorage.getItem(LS_CONV) || "{}") || {}; } catch (e) { return {}; } };
+  const recordConv = (id) => { const m = convVers(); m[id] = CONVERT_VER; try { localStorage.setItem(LS_CONV, JSON.stringify(m)); } catch (e) {} };
   // 같은 이름·**같은 날짜**의 파일이 이미 들어 있으면 건너뛴다. 그래서 재인식을
   // 몇 번 눌러도 탈이 없고, 두 번째부터는 건너뛰어 빠르다.
   // 날짜가 다르면 더 옛 날짜여도 갈아 끼운다(v5.44.1) — 예전에는 「더 새것일 때만」이라, 날짜를 지닌 채
@@ -219,7 +225,7 @@ const DatasetImport = (() => {
     try { r = await PdfRdb.convert(src, { SQL: await initSql(), name, onProgress }); }
     catch (e) { return { ok: false, name, scan: !!(e && e.scan), ocr: !!(e && e.ocr), error: (e && e.message) || "PDF 를 읽지 못했습니다" }; }
     await BdbStore.save(id, name, r.bytes.buffer.slice(r.bytes.byteOffset, r.bytes.byteOffset + r.bytes.byteLength));
-    recordMtime(id, mtime);
+    recordMtime(id, mtime); recordConv(id);
     saveTitle(id, r.title);
     return { ok: true, name, kind: "ref", id, pages: r.pages };
   }
@@ -255,7 +261,7 @@ const DatasetImport = (() => {
       try { r = await EpubRdb.convert(buf, { SQL: await initSql(), name }); }
       catch (e) { return { ok: false, name, error: (e && e.message) || "epub 을 읽지 못했습니다" }; }
       await BdbStore.save(id, name, r.bytes.buffer.slice(r.bytes.byteOffset, r.bytes.byteOffset + r.bytes.byteLength));
-      recordMtime(id, mtime);
+      recordMtime(id, mtime); recordConv(id);
       saveTitle(id, r.title);
       return { ok: true, name, kind: "ref", id, pages: r.pages };
     }
@@ -619,6 +625,7 @@ const DatasetImport = (() => {
     const id = EXT_ID[m[1].toLowerCase()] + nm.replace(DB_EXT, "");
     const prev = loadMtimes()[id];
     if (!prev || mtime !== prev) return false;      // 날짜가 다르면 바뀐 파일 — 다시 들인다(v5.44.1)
+    if (/^(pdf|epub)$/i.test(m[1]) && convVers()[id] !== CONVERT_VER) return false;   // 바꾸는 방식이 나아졌다 — 한 번 다시(v6.10.0)
     try { return await BdbStore.has(id); } catch (e) { return false; }
   }
 

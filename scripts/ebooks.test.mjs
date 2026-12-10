@@ -8,6 +8,9 @@ const ctx = { window: {}, console, localStorage: { getItem: () => null, setItem(
               BdbStore: { has: async () => false } };
 vm.runInNewContext(fs.readFileSync(new URL("../js/dataset-import.js", import.meta.url), "utf8") + "\n;globalThis.__x = DatasetImport;", ctx);
 const D = ctx.__x;
+const ectx = { window: {}, console, TextDecoder };
+vm.runInNewContext(fs.readFileSync(new URL("../js/epub-rdb.js", import.meta.url), "utf8"), ectx);
+const E = ectx.window.EpubRdb;
 const plain = (x) => JSON.parse(JSON.stringify(x));
 
 test("앱 안 이름 — 언어 폴더(KR·EN·ID·CN·JP)에서 한글·영문을 가린다", () => {
@@ -76,4 +79,15 @@ test("PDF(v5.47.0) — 참고도서로, 압축을 풀 때는 ebooks/ref 로", ()
   assert.equal(D.placeEntry("언약의말씀.pdf").dest, "ebooks/ref/언약의말씀.pdf");
   assert.equal(D.looseKind("언약의말씀.pdf"), "db");
   assert.deepEqual(plain(D.goneDatasets(["ref:언약의말씀", "ref:지운책"], ["언약의말씀.pdf"])), ["ref:지운책"]);
+});
+
+// A8(v6.10.0) — 한글 책의 목차에 epub 을 만드는 프로그램이 붙인 영어 이름(「Title Page」 — 시험 epub 18권 중 16권)을 우리말로.
+//   정확히 그 이름일 때만, 한글 책일 때만. 영어 책은 그대로
+test("epub 목차 — 한글 책의 「Title Page」 등은 우리말로", () => {
+  const T = E.tocName;
+  assert.equal(T("Title Page", true), "표지"); assert.equal(T("Cover", true), "표지");
+  assert.equal(T("Table of Contents", true), "목차"); assert.equal(T("contents", true), "목차"); assert.equal(T("Copyright", true), "판권");
+  assert.equal(T("Title Page", false), "Title Page");                 // 영어 책은 그대로
+  assert.equal(T("Title Page and Preface", true), "Title Page and Preface");   // 정확히 그 이름일 때만
+  assert.equal(T("1장 창조", true), "1장 창조");
 });

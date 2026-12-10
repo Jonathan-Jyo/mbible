@@ -53,7 +53,32 @@
   }
   // 줄 → 문단. 줄 사이가 보통보다 1.6배 넘게 벌어지면 문단이 바뀐 것으로 본다.
   // 문단 안의 줄은 띄어 잇고, 영어 낱말 끝 하이픈(«exam-» «ple»)은 붙인다
-  function linesToParas(lines) {
+  // 책 전체의 낱말 빈도(A7, v6.10.0) — 줄 끝에서 끊긴 낱말을 가리는 데 쓴다. all = 모든 조각, inner = 줄의 처음·끝을 뺀 조각
+  //   (줄의 처음·끝 조각은 잘린 것일 수 있어 「따로 쓰인 낱말」의 증거로 약하다)
+  const wtok = (s) => String(s || "").replace(/^[^가-힣A-Za-z0-9]+|[^가-힣A-Za-z0-9]+$/g, "");
+  function wordFreq(pages) {
+    const all = new Map(), inner = new Map();
+    (pages || []).forEach(lines => (lines || []).forEach(l => {
+      const ws = String(l.t || "").split(/\s+/);
+      ws.forEach((w, k) => {
+        const t = wtok(w); if (!t) return;
+        all.set(t, (all.get(t) || 0) + 1);
+        if (k > 0 && k < ws.length - 1) inner.set(t, (inner.get(t) || 0) + 1);
+      });
+    }));
+    return { all, inner };
+  }
+  // 홀로 쓰이지 못하는 조사 — 다음 줄이 이것으로 시작하면 앞 낱말에 붙는다(「이·가·도·다·하고」는 따로 쓰이기도 해 넣지 않는다)
+  const PARTICLES = new Set(["은", "는", "을", "를", "의", "에", "에게", "께", "께서", "에서", "으로", "로", "와", "과", "에는", "에도", "까지", "부터", "처럼", "보다", "만", "게"]);
+  // 앞 줄 끝(prev)과 다음 줄 첫머리(next) 사이에 빈칸이 없어야 하나 — 양쪽 맞춤 PDF 는 낱말 가운데서도 줄을 바꾼다
+  function glued(prev, next, freq) {
+    if (!freq || !/[가-힣]$/.test(prev) || !/^[가-힣]/.test(next)) return false;
+    const a = wtok(prev.split(/\s+/).pop()), b = wtok(next.split(/\s+/)[0]);
+    if (!a || !b) return false;
+    const f = (w) => freq.all.get(w) || 0, fi = (w) => freq.inner.get(w) || 0;
+    return f(a + b) > 0 || (f(a) === 0 && f(b) === 0) || PARTICLES.has(b) || (a.length === 1 && fi(a) === 0);
+  }
+  function linesToParas(lines, freq) {
     if (!lines.length) return [];
     const gaps = [];
     for (let i = 1; i < lines.length; i++) { const g = Math.abs(lines[i - 1].y - lines[i].y); if (g > 0) gaps.push(g); }
@@ -65,6 +90,7 @@
       if (i && typical && gap > typical * 1.6 && cur) { paras.push(cur); cur = ""; }
       if (!cur) cur = ln.t;
       else if (/[A-Za-z]-$/.test(cur)) cur = cur.slice(0, -1) + ln.t;
+      else if (glued(cur, ln.t, freq)) cur += ln.t;                    // 「쟁⏎투의」 → 「쟁투의」(A7)
       else cur += " " + ln.t;
     });
     if (cur) paras.push(cur);
@@ -151,6 +177,7 @@
         }
       }
       const pagesLines = stripRepeats(raw);
+      const freq = wordFreq(pagesLines);                               // 책 전체 낱말 — 줄 끝에서 끊긴 낱말 가리기(A7)
       // 제목은 파일 이름 — PDF 안의 제목 칸은 「Microsoft Word - 문서1」 같은 것이 흔하다. 파일 이름이 없을 때만 그것을
       let meta = {}; if (!o.name) { try { meta = (await doc.getMetadata()).info || {}; } catch (e) {} }
       const title = o.name || String(meta.Title || "").trim() || "제목 없음";
@@ -165,7 +192,7 @@
       const rows = [];
       let hangul = 0, letters = 0;
       pagesLines.forEach((lines, i) => {
-        const paras = linesToParas(lines);
+        const paras = linesToParas(lines, freq);
         if (!paras.length) return;
         const text = paras.join("\n\n");
         hangul += (text.match(/[가-힣]/g) || []).length; letters += (text.match(/[A-Za-z가-힣]/g) || []).length;
@@ -193,5 +220,5 @@
     }
   }
 
-  window.PdfRdb = { convert, linesToParas, stripRepeats, itemsToLines, loadLib, isOcrScan };
+  window.PdfRdb = { convert, linesToParas, stripRepeats, itemsToLines, wordFreq, loadLib, isOcrScan };
 })();
