@@ -1348,8 +1348,9 @@
 
 <script src="js/version.js?v=1"></script>
   <script src="js/welcome.js?v=2"></script>
-<script src="lib/sqljs/sql-wasm.js"></script>
-<script src="js/bdb-store.js?v=8"></script>
+<script src="lib/sqljs/sql-wasm.js?v=2"></script>
+<script src="js/bdb-store.js?v=9"></script>
+<script src="js/sql-lazy.js?v=2"></script>
 <script src="js/bible-db.js?v=6"></script>
 <script src="js/tags.js?v=16"></script>
 <script src="js/user-verses.js?v=8"></script>
@@ -1360,12 +1361,12 @@
 <script src="js/play-relay.js?v=1"></script>
 <script src="js/tj-audio.js?v=7"></script>
 <script src="js/play-engine.js?v=9"></script>
-<script src="js/reader-listen.js?v=7"></script>
+<script src="js/reader-listen.js?v=8"></script>
 <script src="js/relay-bar.js?v=5"></script>
 <script src="lib/jszip.min.js"></script>
 <script src="js/hymn-source.js?v=1"></script>
 <script src="js/broken-name.js?v=1"></script>
-<script src="js/dataset-import.js?v=17"></script>
+<script src="js/dataset-import.js?v=18"></script>
 <script src="js/epub-rdb.js?v=2"></script>
 <script src="js/pdf-rdb.js?v=3"></script>
 <script src="js/bible-names.js?v=2"></script>
@@ -1557,34 +1558,58 @@ function trimBdbs(keepId) {
     closeBdb(id);
   }
 }
-async function openBdb(id) {
-  if (_sqlDbs[id]) { if (_sqlUse[id]) _sqlUse[id].at = Date.now(); return _sqlDbs[id]; }
+// 자료 열기. 돌려주는 db 의 exec 는 메모리판이면 바로, 필요한 쪽만 읽는 판(SqlLazy, v6.12.0)이면 Promise —
+// 그래서 부르는 곳은 늘 `await db.exec(…)` 로 쓴다. 표 이름은 bdbTable(db) (기다리지 않는다)
+const _bdbOpening = {};
+function openBdb(id) {
+  if (_sqlDbs[id]) { if (_sqlUse[id]) _sqlUse[id].at = Date.now(); return Promise.resolve(_sqlDbs[id]); }
+  if (!_bdbOpening[id]) _bdbOpening[id] = _openBdb(id).finally(() => { delete _bdbOpening[id]; });
+  return _bdbOpening[id];
+}
+async function _openBdb(id) {
   _act("자료 꺼냄 " + id);
-  const bytes = await BdbStore.getBytes(id); if (!bytes) throw new Error("역본 데이터를 찾을 수 없습니다.");
-  _act("자료 열기 " + id + " " + Math.round((bytes.byteLength || 0) / 1048576) + "MB (열린 자료 " + (Object.keys(_sqlDbs).length + 1) + "개)");
-  const SQL = await initSql();
-  if (_sqlDbs[id]) { _sqlUse[id].at = Date.now(); return _sqlDbs[id]; }     // 기다리는 사이 다른 곳이 먼저 열었다
-  const db = new SQL.Database(new Uint8Array(bytes));
-  _sqlDbs[id] = db; _sqlUse[id] = { at: Date.now(), size: bytes.byteLength || 0 };
+  let raw = await BdbStore.getRaw(id); if (!raw) throw new Error("역본 데이터를 찾을 수 없습니다.");
+  const size = raw.size != null ? raw.size : (raw.byteLength || 0);
+  let db, held = size;
+  if (window.SqlLazy && SqlLazy.wanted(size)) {
+    // 큰 자료 — 필요한 쪽만 읽는다. 옛 판이 바이트로 담은 것은 이번에 한 번만 Blob 으로 바꿔 담는다
+    const blob = (typeof Blob !== "undefined" && raw instanceof Blob) ? raw : await BdbStore.getBlob(id, raw);
+    raw = null;
+    if (blob) {
+      _act("자료 열기(필요한 쪽만) " + id + " " + Math.round(size / 1048576) + "MB");
+      try { db = await SqlLazy.open(id, blob); held = SqlLazy.CACHE_MB * 1048576; }
+      catch (e) { db = null; _act("필요한 쪽만 읽기 실패 — 통째로 " + id + " " + ((e && e.message) || e)); }
+    }
+    if (!db) raw = await BdbStore.getBytes(id);
+  }
+  if (!db) {
+    const bytes = (typeof Blob !== "undefined" && raw instanceof Blob) ? await raw.arrayBuffer() : raw;
+    raw = null;
+    if (!bytes) throw new Error("역본 데이터를 찾을 수 없습니다.");
+    _act("자료 열기 " + id + " " + Math.round((bytes.byteLength || 0) / 1048576) + "MB (열린 자료 " + (Object.keys(_sqlDbs).length + 1) + "개)");
+    const SQL = await initSql();
+    db = new SQL.Database(new Uint8Array(bytes));
+  }
+  _sqlDbs[id] = db; _sqlUse[id] = { at: Date.now(), size: held };
   trimBdbs(id);
   return db;
 }
-function bdbTable(db) { const r = db.exec("SELECT name FROM sqlite_master WHERE type='table' AND lower(name)='bible' LIMIT 1"); return (r.length && r[0].values.length) ? r[0].values[0][0] : "Bible"; }
+function bdbTable(db) { if (db && db.table) return db.table; if (db && db.lazy) return "Bible"; const r = db.exec("SELECT name FROM sqlite_master WHERE type='table' AND lower(name)='bible' LIMIT 1"); return (r.length && r[0].values.length) ? r[0].values[0][0] : "Bible"; }
 function cleanBdb(t) { if (!t) return ""; return String(t).replace(/→[\s\S]*$/,"").replace(/<[^>]+>/g,"").replace(/[①-⑳]/g,"").replace(/\s+/g," ").trim(); }
 
 // ═══════════════════════════════════════════
 // provider
 // ═══════════════════════════════════════════
 async function getMaxChapter(bookNum, version) {
-  if (isBdb(version)) { const db = await openBdb(version), t = bdbTable(db); const r = db.exec(`SELECT MAX(chapter) FROM "${t}" WHERE book=${bookNum}`); return ((r.length && r[0].values[0][0]) || 0) || 1; }
+  if (isBdb(version)) { const db = await openBdb(version), t = bdbTable(db); const r = await db.exec(`SELECT MAX(chapter) FROM "${t}" WHERE book=${bookNum}`); return ((r.length && r[0].values[0][0]) || 0) || 1; }
   const book = await BibleDB.fetchVer(bookNum, version); const chs = Object.keys(book.verses).map(k => +k.split(".")[0]); return chs.length ? Math.max(...chs) : 1;
 }
 async function getVerseCount(bookNum, chapter, version) {
-  if (isBdb(version)) { const db = await openBdb(version), t = bdbTable(db); const r = db.exec(`SELECT MAX(verse) FROM "${t}" WHERE book=${bookNum} AND chapter=${chapter}`); return ((r.length && r[0].values[0][0]) || 0); }
+  if (isBdb(version)) { const db = await openBdb(version), t = bdbTable(db); const r = await db.exec(`SELECT MAX(verse) FROM "${t}" WHERE book=${bookNum} AND chapter=${chapter}`); return ((r.length && r[0].values[0][0]) || 0); }
   const book = await BibleDB.fetchVer(bookNum, version); const vs = Object.keys(book.verses).filter(k => k.startsWith(chapter + ".")).map(k => +k.split(".")[1]); return vs.length ? Math.max(...vs) : 0;
 }
 async function getChapterVerses(bookNum, chapter, version) {
-  if (isBdb(version)) { const db = await openBdb(version), t = bdbTable(db); const r = db.exec(`SELECT verse, btext FROM "${t}" WHERE book=${bookNum} AND chapter=${chapter} ORDER BY verse`); if (!r.length) return []; return r[0].values.map(([v, txt]) => ({ v: +v, text: cleanBdb(txt) })); }
+  if (isBdb(version)) { const db = await openBdb(version), t = bdbTable(db); const r = await db.exec(`SELECT verse, btext FROM "${t}" WHERE book=${bookNum} AND chapter=${chapter} ORDER BY verse`); if (!r.length) return []; return r[0].values.map(([v, txt]) => ({ v: +v, text: cleanBdb(txt) })); }
   const book = await BibleDB.fetchVer(bookNum, version);
   return Object.keys(book.verses).filter(k => k.startsWith(chapter + ".")).map(k => ({ v: +k.split(".")[1], text: book.verses[k] || "" })).filter(x => x.text).sort((a, b) => a.v - b.v);
 }
@@ -2319,10 +2344,14 @@ async function runSearch() {
     if (source === "cmt" || isBdb(version)) {
       // sql.js DB (주석 cmt: 또는 사용자 역본 .bdb)
       const db = await openBdb(version), t = bdbTable(db);
-      const r = db.exec(`SELECT book,chapter,verse,btext FROM "${t}" WHERE book>=${sb} AND book<=${eb} ORDER BY book,chapter,verse`);
-      if (r.length) for (const [b, c, v, raw] of r[0].values) {
-        const text = source === "cmt" ? plainText(raw) : cleanBdb(raw);
-        if (match(text)) { res.push({ b, c, v, text }); if (single) occ += text.split(terms[0]).length - 1; if (res.length >= SEARCH_MAX) break; }
+      // 한 권씩 읽는다(v6.12.0) — 예전에는 범위 전체(주석이면 수십 MB 글)를 한꺼번에 꺼냈다
+      for (let bk = sb; bk <= eb && res.length < SEARCH_MAX; bk++) {
+        if (eb > sb) box.innerHTML = `<div class="reader-msg" style="font-size:13px">검색 중… ${bk - sb + 1}/${eb - sb + 1}권</div>`;
+        const r = await db.exec(`SELECT book,chapter,verse,btext FROM "${t}" WHERE book=${bk} ORDER BY chapter,verse`);
+        if (r.length) for (const [b, c, v, raw] of r[0].values) {
+          const text = source === "cmt" ? plainText(raw) : cleanBdb(raw);
+          if (match(text)) { res.push({ b, c, v, text }); if (single) occ += text.split(terms[0]).length - 1; if (res.length >= SEARCH_MAX) break; }
+        }
       }
     } else {
       for (let b = sb; b <= eb; b++) {
@@ -2409,11 +2438,10 @@ async function runEgwSearch(term) {
       try {
         const db = await openBdb(id);
         // 첫 낱말이 든 쪽만 먼저 추린다(SQLite LIKE — 영문 대소문자 무시)
-        const st = db.prepare("SELECT page, chapter, ptext FROM Egw WHERE ptext LIKE ? ORDER BY page");
-        st.bind(["%" + terms[0] + "%"]);
+        const q = await db.exec("SELECT page, chapter, ptext FROM Egw WHERE ptext LIKE ? ORDER BY page", ["%" + terms[0] + "%"]);
         const code = id.replace(/^egw:(ko_)?/, ""), lang = id.startsWith("egw:ko_") ? "ko" : "en";
-        while (st.step() && res.length < EGW_SEARCH_MAX) {
-          const [page, chapter, ptext] = st.get();
+        for (const [page, chapter, ptext] of (q.length ? q[0].values : [])) {
+          if (res.length >= EGW_SEARCH_MAX) break;
           egwParas(ptext, chapter).forEach((para, pi) => {
             if (res.length >= EGW_SEARCH_MAX) return;
             const low = para.toLowerCase();
@@ -2422,7 +2450,6 @@ async function runEgwSearch(term) {
             if (single) occ += low.split(lower[0]).length - 1;
           });
         }
-        st.free();
       } finally {
         // 원래 열려 있지 않던 책은 닫는다 — 지금 보는 책은 그대로
         const keep = wasOpen || (state._egw && (state._egw.ids.ko === id || state._egw.ids.en === id));
@@ -2962,7 +2989,7 @@ async function fetchCmtChapter(srcId, bookNum, chapter) {
   if (_cmtChapCache[key]) return _cmtChapCache[key];
   const db = await openBdb(srcId);
   const t = bdbTable(db);
-  const r = db.exec(`SELECT verse, btext FROM "${t}" WHERE book=${bookNum} AND chapter=${chapter} AND btext IS NOT NULL AND btext != '' ORDER BY verse`);
+  const r = await db.exec(`SELECT verse, btext FROM "${t}" WHERE book=${bookNum} AND chapter=${chapter} AND btext IS NOT NULL AND btext != '' ORDER BY verse`);
   const map = {};
   if (r.length) for (const [v, txt] of r[0].values) map[v] = txt;
   _cmtChapCache[key] = map;
@@ -3104,7 +3131,7 @@ async function renderCommentary() {
     const db = await openBdb(state.commentary);
     const t = bdbTable(db);
     const bookNum = state.bookIdx + 1;
-    const r = db.exec(`SELECT verse, btext FROM "${t}" WHERE book=${bookNum} AND chapter=${state.chapter} AND btext IS NOT NULL AND btext != '' ORDER BY verse`);
+    const r = await db.exec(`SELECT verse, btext FROM "${t}" WHERE book=${bookNum} AND chapter=${state.chapter} AND btext IS NOT NULL AND btext != '' ORDER BY verse`);
     if (!r.length) { body.innerHTML = `<div class="reader-msg" style="font-size:13px">이 장에 대한 주석이 없습니다.</div>`; return; }
     const c = (await listCommentaries()).find(x => x.id === state.commentary);
     const isIdx = !!(c && isEgwIndexName(c.name));
@@ -3159,7 +3186,7 @@ async function fillBookTitles(ids) {
     if (have[id]) continue;
     const wasOpen = !!_sqlDbs[id];
     try {
-      const r = (await openBdb(id)).exec("SELECT title FROM Book LIMIT 1");
+      const r = await (await openBdb(id)).exec("SELECT title FROM Book LIMIT 1");
       const t = r.length ? String(r[0].values[0][0] || "").trim() : "";
       DatasetImport.saveTitle(id, t || BdbStore.nameOf(id)); any = true;
     } catch (e) { DatasetImport.saveTitle(id, BdbStore.nameOf(id)); }
@@ -3286,7 +3313,7 @@ async function openEgwRef(code, page, endPage) {
   const OVER = 5;
   try {
     const pick = (egwFitMode(ids, egwMode()) === "en") ? ids.en : (ids.ko || ids.en);
-    const max = (await openBdb(pick)).exec("SELECT MAX(page) FROM Egw")[0].values[0][0];
+    const max = (await (await openBdb(pick)).exec("SELECT MAX(page) FROM Egw"))[0].values[0][0];
     if (page > max + OVER) {
       const meta = Object.values(EgwLink.BOOKS).find(v => v[0] === code);
       showToast(`${EgwLink.codeLabel(code)}는 ${max}쪽까지만 담겨 있어 EGW Writings로 갑니다`);
@@ -3305,7 +3332,7 @@ async function openEgwBook(code) {
   const mode = egwFitMode(ids, egwMode());
   const id = (mode === "en") ? ids.en : (ids.ko || ids.en);
   let first = 1;
-  try { first = (await openBdb(id)).exec("SELECT MIN(page) FROM Egw")[0].values[0][0] || 1; }
+  try { first = (await (await openBdb(id)).exec("SELECT MIN(page) FROM Egw"))[0].values[0][0] || 1; }
   catch (e) { showToast("본문을 불러오지 못했습니다"); return; }
   state._egw = { code, ids, mode, page: first, endPage: first, fromShelf: true };
   $("#egw-overlay").classList.add("show");
@@ -3314,7 +3341,7 @@ async function openEgwBook(code) {
 // 참고도서 펴기 — 한 판뿐이라 한·영 고르기가 없다(v5.46.0)
 async function openRefBook(id) {
   let first = 1;
-  try { first = (await openBdb(id)).exec("SELECT MIN(page) FROM Egw")[0].values[0][0] || 1; }
+  try { first = (await (await openBdb(id)).exec("SELECT MIN(page) FROM Egw"))[0].values[0][0] || 1; }
   catch (e) { showToast("본문을 불러오지 못했습니다"); return; }
   state._egw = Object.assign(await bookState(id, first, "ko"), { fromShelf: true });
   $("#egw-overlay").classList.add("show");
@@ -3336,7 +3363,7 @@ async function egwPageKind(id) {
   if (_egwKind[id]) return _egwKind[id];
   let k = "page";
   try {
-    const r = (await openBdb(id)).exec("SELECT pagekind FROM Meta LIMIT 1");
+    const r = await (await openBdb(id)).exec("SELECT pagekind FROM Meta LIMIT 1");
     if (r.length && r[0].values[0][0]) k = r[0].values[0][0];
   } catch (e) {}          // 옛 파일에는 이 칸이 없다 — 원판 쪽으로 본다
   _egwKind[id] = k;
@@ -3347,10 +3374,10 @@ async function egwPageKind(id) {
 // 줄에 들어 있기 때문이다. 없는 쪽을 지어내지 않는다.
 async function egwFetch(id, page) {
   const db = await openBdb(id);
-  const r = db.exec(`SELECT page, chapter, ptext FROM Egw WHERE page <= ${page | 0} ORDER BY page DESC LIMIT 1`);
+  const r = await db.exec(`SELECT page, chapter, ptext FROM Egw WHERE page <= ${page | 0} ORDER BY page DESC LIMIT 1`);
   if (!r.length) return null;
   const [got, chapter, ptext] = r[0].values[0];
-  const range = db.exec(`SELECT MIN(page), MAX(page) FROM Egw`)[0].values[0];
+  const range = (await db.exec(`SELECT MIN(page), MAX(page) FROM Egw`))[0].values[0];
   return { got, chapter, ptext, min: range[0], max: range[1] };
 }
 function egwParas(ptext, chapter) {
@@ -3411,7 +3438,7 @@ function _bookLangOf(eid) {
 async function _ensureBookLang(id) {
   const s = String(id || "");
   if (!s.startsWith("ref:") || _bookLang[s]) return;
-  try { const r = (await openBdb(s)).exec("SELECT lang FROM Book LIMIT 1"); _bookLang[s] = (r.length && r[0].values[0][0]) || "ko"; }
+  try { const r = await (await openBdb(s)).exec("SELECT lang FROM Book LIMIT 1"); _bookLang[s] = (r.length && r[0].values[0][0]) || "ko"; }
   catch (e) { _bookLang[s] = "ko"; }
 }
 // 전각 숫자·쌍점을 반각으로 — 길이가 같아 낱말 자리가 어긋나지 않는다(「ヨハネ３：１６」「롬 16：25」)
@@ -3535,7 +3562,7 @@ async function renderEgwPage() {
       ? `<div class="egw-chap">${g.page}쪽은 따로 나뉘어 있지 않아 ${A.got}쪽에 이어져 있습니다</div>` : "";
     // 장 제목 — 한글판은 한글 제목으로(장 이름 칸이 영문인 옛 판 대비). 그 장 첫 쪽에서 본문 첫 줄이 곧 그 제목이면
     // 두 번 보이지 않게 머리는 빼고 본문 첫 줄을 둔다(문단 번호는 그대로 — 칠한 자리가 어긋나지 않게)
-    egwChapters(await openBdb(primary), primary);
+    await egwChapters(await openBdb(primary), primary);
     const chapTitle = A.chapter ? egwChapTitle(primary, A.chapter) : "";
     const firstPara = egwParas(A.ptext, A.chapter)[0] || "";
     const head = chapTitle && firstPara.trim() !== chapTitle.trim() ? `<div class="egw-chap">${escapeHtml(chapTitle)}</div>` : "";
@@ -3577,17 +3604,17 @@ async function renderEgwPage() {
     const modes = $("#egw-modes");
     modes.style.display = (g.ids.ko && g.ids.en) ? "" : "none";
     modes.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.m === g.mode));
-    $("#egw-toc").style.display = egwChapters(await openBdb(primary), primary).length ? "" : "none";
+    $("#egw-toc").style.display = (await egwChapters(await openBdb(primary), primary)).length ? "" : "none";
   } catch (e) {
     body.innerHTML = `<div class="reader-msg">본문을 불러오지 못했습니다.<br><small>${escapeHtml(e.message)}</small></div>`;
   }
 }
 const _egwTocCache = {};   // 책 하나당 한 번만 훑는다 — 쪽을 넘길 때마다 다시 셀 일이 아니다
-function egwChapters(db, id) {
+async function egwChapters(db, id) {
   if (_egwTocCache[id]) return _egwTocCache[id];
   // 한글판이면 그 장 첫 쪽 본문의 첫 줄도 함께 읽는다 — 장 이름 칸이 영문인 옛 한글판이 있다(v5.36.1)
   const ko = String(id).startsWith("egw:ko_");
-  const r = db.exec(`SELECT page, chapter${ko ? ", substr(ptext, 1, 160)" : ""} FROM Egw ORDER BY page`);
+  const r = await db.exec(`SELECT page, chapter${ko ? ", substr(ptext, 1, 160)" : ""} FROM Egw ORDER BY page`);
   _egwTocCache[id] = _egwChapScan(r, ko);
   _egwChapName[id] = {};
   _egwTocCache[id].forEach(c => { _egwChapName[id][c.raw] = c.name; });
@@ -3620,7 +3647,7 @@ async function renderEgwToc() {
   const body = $("#egw-body");
   const pid = (g.mode === "en") ? g.ids.en : g.ids.ko;
   const db = await openBdb(pid);
-  const list = egwChapters(db, pid);
+  const list = await egwChapters(db, pid);
   $("#egw-toc").textContent = "본문";
   $("#egw-hl").style.display = "none";      // 목차에도 칠할 글이 없다
   $("#egw-ctx").textContent = `${EgwLink.codeLabel(g.code)} 목차 · ${list.length}장`;
@@ -3675,7 +3702,7 @@ async function egwStep(d) {
   const q = d > 0
     ? `SELECT MIN(page) FROM Egw WHERE page > ${g.shown | 0}`
     : `SELECT MAX(page) FROM Egw WHERE page < ${g.shown | 0}`;
-  const v = db.exec(q)[0].values[0][0];
+  const v = (await db.exec(q))[0].values[0][0];
   if (v == null) return;
   g.page = v; g.endPage = v;
   await renderEgwPage();
@@ -3737,7 +3764,7 @@ async function renderOriginal() {
     const db = await openBdb(state.activeOrg);
     const t = bdbTable(db);
     const bn = state.bookIdx + 1;
-    const r = db.exec(`SELECT verse, btext FROM "${t}" WHERE book=${bn} AND chapter=${state.chapter} AND btext IS NOT NULL AND btext != '' ORDER BY verse`);
+    const r = await db.exec(`SELECT verse, btext FROM "${t}" WHERE book=${bn} AND chapter=${state.chapter} AND btext IS NOT NULL AND btext != '' ORDER BY verse`);
     if (!r.length) { body.innerHTML = `<div class="reader-msg" style="font-size:13px">이 장의 원어 데이터가 없습니다.</div>`; return; }
     state._orgVerses = r[0].values.map(([v, raw]) => ({ v, ...parseOrgVerse(raw) }));
     body.innerHTML = state._orgVerses.map(({ v, mode, tokens }) => {
@@ -3761,7 +3788,7 @@ async function renderOriginal() {
 async function getOrgVerses(bookNum, chapter, orgId) {
   const db = await openBdb(orgId);
   const t = bdbTable(db);
-  const r = db.exec(`SELECT verse, btext FROM "${t}" WHERE book=${bookNum} AND chapter=${chapter} AND btext IS NOT NULL AND btext != '' ORDER BY verse`);
+  const r = await db.exec(`SELECT verse, btext FROM "${t}" WHERE book=${bookNum} AND chapter=${chapter} AND btext IS NOT NULL AND btext != '' ORDER BY verse`);
   if (!r.length) return [];
   return r[0].values.map(([v, raw]) => ({ v, ...parseOrgVerse(raw) }));
 }
@@ -3884,7 +3911,7 @@ async function toggleInlineGloss(v, ti) {
       let lang = state._dictLang || "ko"; if (!avail.some(a => a.lang === lang)) lang = avail[0].lang;
       const sel = avail.find(a => a.lang === lang);
       const db = await openBdb(sel.src.id);
-      const rr = db.exec(`SELECT dtext FROM Lexicon WHERE scode='${tk.lang}${tk.code}' LIMIT 1`);
+      const rr = await db.exec(`SELECT dtext FROM Lexicon WHERE scode='${tk.lang}${tk.code}' LIMIT 1`);
       const de = el.querySelector(".ogi-dict");
       if (de && rr.length && rr[0].values.length) de.innerHTML = formatDict(rr[0].values[0][0]);
     }
@@ -3942,7 +3969,7 @@ async function _dictHeadInfo(lang, code) {
     let l = state._dictLang || "ko"; if (!avail.some(a => a.lang === l)) l = avail[0].lang;
     const sel = avail.find(a => a.lang === l);
     const db = await openBdb(sel.src.id);
-    const r = db.exec(`SELECT dtext FROM Lexicon WHERE scode='${lang}${code}' LIMIT 1`);
+    const r = await db.exec(`SELECT dtext FROM Lexicon WHERE scode='${lang}${code}' LIMIT 1`);
     if (!r.length || !r[0].values.length) return null;
     // 사전마다 줄 구분이 ^ 또는 <br>/<p> 로 달라, 태그를 지우기 전에 줄바꿈으로 바꿔야
     // 표제(원어/음독/뜻)가 한 덩어리로 합쳐지지 않는다
@@ -4090,7 +4117,7 @@ async function openConc(v, ti, opts) {
   try {
     const db = await openBdb(state.activeOrg);
     const t = bdbTable(db);
-    const r = db.exec(`SELECT book, chapter, verse, btext FROM "${t}" WHERE btext LIKE '%<W${code}>%' ORDER BY book, chapter, verse`);
+    const r = await db.exec(`SELECT book, chapter, verse, btext FROM "${t}" WHERE btext LIKE '%<W${code}>%' ORDER BY book, chapter, verse`);
     const rows = r.length ? r[0].values : [];
     state._concHits = rows.map(([b, c, vv, bt]) => ({ b: +b, c: +c, v: +vv, bt }));
     state._concShown = 0;
@@ -4194,8 +4221,10 @@ async function buildStrongIndex(orgId) {
   if (_strongIdx[orgId]) return _strongIdx[orgId];
   const db = await openBdb(orgId);
   const t = bdbTable(db);
-  const r = db.exec(`SELECT btext FROM "${t}" WHERE btext IS NOT NULL AND btext != ''`);
   const idx = {};
+  // 한 권씩 읽는다(v6.12.0) — 예전에는 원어 자료 전체 글(수십 MB)을 한꺼번에 꺼냈다
+  for (let bk = 1; bk <= 66; bk++) {
+  const r = await db.exec(`SELECT btext FROM "${t}" WHERE book=${bk} AND btext IS NOT NULL AND btext != ''`);
   if (r.length) for (const [raw] of r[0].values) {
     if (raw.indexOf("기본") < 0) continue;
     for (const line of raw.split(/[\r\n]+/)) {
@@ -4206,6 +4235,7 @@ async function buildStrongIndex(orgId) {
       const g = (m[7] || "").replace(/\*+$/, "").trim();
       if (g && g !== "_") e.glosses[g] = (e.glosses[g] || 0) + 1;
     }
+  }
   }
   _strongIdx[orgId] = idx;
   return idx;
@@ -4285,7 +4315,7 @@ async function _renderPanelDict(tk) {
   let body = "";
   try {
     const db = await openBdb(sel.src.id);
-    const r = db.exec(`SELECT dtext FROM Lexicon WHERE scode='${tk.lang}${tk.code}' LIMIT 1`);
+    const r = await db.exec(`SELECT dtext FROM Lexicon WHERE scode='${tk.lang}${tk.code}' LIMIT 1`);
     if (r.length && r[0].values.length) body = formatDict(r[0].values[0][0]);
     else body = `<div style="color:var(--dim);font-size:13px;padding:6px 0">이 사전에는 ${tk.lang}${tk.code} 항목이 없습니다.</div>`;
   } catch (e) { body = ""; }
@@ -4310,7 +4340,7 @@ async function _origWordFor(tk) {
   try {
     for (const src of await listOriginals()) {
       const db = await openBdb(src.id);
-      const r = db.exec(`SELECT btext FROM "${bdbTable(db)}" WHERE btext LIKE '%<W${key}>%' LIMIT 3`);
+      const r = await db.exec(`SELECT btext FROM "${bdbTable(db)}" WHERE btext LIKE '%<W${key}>%' LIMIT 3`);
       for (const row of (r.length ? r[0].values : [])) {
         const p = parseOrgVerse(row[0]);
         const t = p.mode === "parsed" && p.tokens.find(x => x.lang === tk.lang && x.code === tk.code && x.orig);
@@ -4434,7 +4464,7 @@ async function renderStrongDict() {
   let body = "";
   try {
     const db = await openBdb(sel.src.id);
-    const r = db.exec(`SELECT dtext FROM Lexicon WHERE scode='${tk.lang}${tk.code}' LIMIT 1`);
+    const r = await db.exec(`SELECT dtext FROM Lexicon WHERE scode='${tk.lang}${tk.code}' LIMIT 1`);
     if (r.length && r[0].values.length) body = formatDict(r[0].values[0][0]);
     else body = `<div style="color:var(--dim);font-size:13px;padding:6px 0">이 사전에는 ${tk.lang}${tk.code} 항목이 없습니다.</div>`;
   } catch (e) { body = ""; }
@@ -6357,7 +6387,7 @@ async function _loadCmtHlEntries() {
       let r = { snip: "", plain: "" };
       if (db) {
         try {
-          const q = db.exec(`SELECT btext FROM "${t}" WHERE book=${b | 0} AND chapter=${c | 0} AND verse=${v | 0} LIMIT 1`);
+          const q = await db.exec(`SELECT btext FROM "${t}" WHERE book=${b | 0} AND chapter=${c | 0} AND verse=${v | 0} LIMIT 1`);
           if (q.length) r = _hlRuns(_cmtWordsOf(q[0].values[0][0], isIdx, rid, b, c, v), hlw);
         } catch (e) { /* 그 절을 못 읽으면 글 없이 */ }
       }

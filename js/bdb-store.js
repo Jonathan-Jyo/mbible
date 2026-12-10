@@ -182,8 +182,9 @@ const BdbStore = {
   // Blob 으로 — 통째로 메모리에 올리지 않고 필요한 조각만 잘라 읽을 수 있다(v6.11.0, 2차 A2).
   // 옛 판이 ArrayBuffer 로 담은 것은 한 번만 Blob 으로 바꿔 다시 담는다. 다시 꺼낸 Blob 은
   // 브라우저가 디스크에 둔 것을 가리키므로, 그 뒤로는 통째로 읽지 않는다
-  async getBlob(id) {
-    let raw = await this.getRaw(id);
+  // raw: 이미 꺼낸 값이 있으면 넘긴다 — 다시 꺼내지 않는다(통째 읽기를 한 번으로)
+  async getBlob(id, raw) {
+    if (raw === undefined) raw = await this.getRaw(id);
     if (!raw) return null;
     if (raw instanceof Blob) return raw;
     const m = (this._loadMeta() || []).find(x => x.id === id);

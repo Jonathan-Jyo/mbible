@@ -70,7 +70,7 @@ const SHELL_FILES = [
   "./js/drive-sync.js",
   "./js/local-folder.js",
   "./js/bible-db.js",
-  "./lib/sqljs/sql-wasm.js",
+  "./lib/sqljs/sql-wasm.js?v=2",
   "./lib/sqljs/sql-wasm.wasm",
   "./lib/jszip.min.js",
   "./lib/html2canvas.min.js"
