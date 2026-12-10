@@ -553,7 +553,8 @@ const DatasetImport = (() => {
     if (/\.wdb$/i.test(leaf)) {                                         // 화잇 — ko_ 가 붙었으면 한글, 아니면 영문(v5.46.0)
       const m = leaf.match(LANG_HEAD);
       const code = m ? { ko: "KR", in: "ID", zh: "CN", ja: "JP" }[m[1]] : "EN";
-      return { dest: `ebooks/egw/${code}/${leaf.replace(LANG_HEAD, "")}`, area: "ebooks" };
+      // 파일 이름은 바꾸지 않는다 — 폴더에서 꺼내 봐도 한글책(ko_)인 줄 알게(v6.5.0 대표 결정). 앱 안 이름은 bookFileName 이 같게 만든다
+      return { dest: `ebooks/egw/${code}/${leaf}`, area: "ebooks" };
     }
     if (/\.(rdb|epub|pdf)$/i.test(leaf)) return { dest: "ebooks/ref/" + leaf, area: "ebooks" };
     if (/\.json$/i.test(leaf)) return { dest: "sdahymnal/" + leaf, area: "sdahymnal" };
@@ -568,6 +569,29 @@ const DatasetImport = (() => {
     // ④ 그 밖의 음원 — 사람이 고른다. 맨 위 그릇 이름은 떼어 낸다
     const rest = segs.length > 1 && WRAPPERS.has(segs[0].toLowerCase()) ? segs.slice(1) : segs;
     return { ask: true, rel: rest.join("/"), leaf };
+  }
+
+  // 제자리로 옮길 파일(A1, v6.5.0 대표 요청) — 재등록이 「제자리로 옮길까요?」 묻고 옮긴다. 옮기기만 하고 이름은 그대로.
+  //   ① 옛 egwbooks/ 의 책(.wdb·.rdb·.epub·.pdf) → ebooks/egw/<언어>/ · ebooks/ref/
+  //   ② 구역 폴더 밖(맨 위·아무 폴더)의 자료 파일(성경·주석·사전·찬미가 자료·책) → 제자리
+  //   음원(구역을 알 수 없다)·압축(풀기를 따로 묻는다)·안내 파일·이미 제자리인 것은 옮기지 않는다.
+  //   files: 훑은 목록 [{ path, size }] · skip: 「그대로 두기」로 고른 경로 → [{ from, to }]
+  function tidyPlan(files, skip) {
+    const keep = new Set(skip || []), seen = new Set(), out = [];
+    for (const f of files || []) {
+      const path = String((f && f.path) || ""), segs = path.split("/"), leaf = segs[segs.length - 1] || "";
+      if (!DB_EXT.test(leaf) || keep.has(path) || isJunk(leaf)) continue;
+      const top = segs.length >= 2 ? segs[0].toLowerCase() : "";
+      const legacy = top === "egwbooks";
+      if (!legacy && AREA_KEYS.includes(top)) continue;               // 이미 구역 폴더 안(대소문자는 상관없다)
+      const r = placeEntry(leaf);
+      if (!r || !r.dest || r.dest === path) continue;
+      const key = r.dest.toLowerCase();
+      if (seen.has(key)) continue;                                    // 같은 자리로 가는 둘째는 남긴다
+      seen.add(key);
+      out.push({ from: path, to: r.dest });
+    }
+    return out;
   }
 
   // 「어디인지 모르는 음원」을 사람이 고른 구역에 둘 때의 경로.
@@ -619,7 +643,7 @@ const DatasetImport = (() => {
   return { isJunk, fixName, isZip, unzip, sniff, looksLikePack, addPack,
            storeDb, run, summarize, initSql, DB_EXT, AUDIO_EXT,
            canExtract, extractToFolder,
-           AREAS, AREA_KEYS, DIR_KEYS, EGW_LANGS, BOOK_LANG, placeEntry, destForAsk, isUpToDate, goneDatasets, forgetMtime,
+           AREAS, AREA_KEYS, DIR_KEYS, EGW_LANGS, BOOK_LANG, placeEntry, tidyPlan, destForAsk, isUpToDate, goneDatasets, forgetMtime,
            bookFileName, loadTitles, saveTitle, forgetTitle, cleanBookTitle, looseKind, storePdf };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = DatasetImport;

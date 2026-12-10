@@ -28,6 +28,8 @@ package com.jonathan.biblemem;
 //                               임시 이름(….praise-part)에 쓰고 다 쓴 뒤 이름을 바꾼다 · praiseDropPart({ rel }) 남은 임시 파일 치우기 (v5.31.1)
 //                               praiseWriteBegin({ area: "attach" }) 로 기록 첨부도 tojesus/attach 에 (v5.33.0)
 //   attachMigrate()             옛 첨부 폴더 문서(Documents)/항상예수께로 → tojesus/attach 로 옮기기 (v5.33.0)
+//   moveFile({ from, to })      tojesus 안에서 제자리로 옮기기(A1, v6.5.0) — 이름 그대로, 자리에 이미 있으면 두기
+//                               → { ok } · { ok:false, why: "exists" | "missing" | 까닭 }
 // ============================================================================
 
 import android.Manifest;
@@ -1118,6 +1120,88 @@ public class TojesusFolderPlugin extends Plugin {
         } catch (Exception e) {
             call.reject("지우지 못했습니다: " + e.getMessage());
         }
+    }
+
+    // ── 제자리로 옮기기(A1, v6.5.0 대표 요청) ─────────────────────────────
+    // 재등록이 옛 egwbooks/·구역 밖 자료 파일을 「제자리로 옮길까요?」 묻고 하나씩 부른다. 옮기기만 하고 이름은 그대로(대표 결정).
+    // 자리에 같은 이름이 이미 있으면 덮어쓰지 않고 { ok:false, why:"exists" }. 파일 길은 이름 바꾸기(날짜 그대로) →
+    // 안 되면 복사 뒤 지우기(날짜를 옮겨 붙인다). SAF 길은 moveDocument(안드로이드 7+) → 안 되면 복사 뒤 지우기.
+    // 오래 걸릴 수 있어(다른 저장소로 복사) 따로 돈다.
+    @PluginMethod
+    public void moveFile(PluginCall call) {
+        String from = call.getString("from"), to = call.getString("to");
+        if (!TojesusLink.safeRel(from) || !TojesusLink.safeRel(to)) { call.reject("경로가 올바르지 않습니다"); return; }
+        new Thread(() -> {
+            try {
+                File fr = fileRoot();
+                if (fr != null) {
+                    if (!TojesusLink.canWrite(getContext(), fr)) { call.reject(READ_ONLY_MSG, "READ_ONLY"); return; }
+                    call.resolve(moveInFiles(fr, from, to));
+                } else call.resolve(moveInSaf(from, to));
+            } catch (NoLink e) {
+                call.reject(e.getMessage());
+            } catch (Exception e) {
+                call.resolve(new JSObject().put("ok", false).put("why", String.valueOf(e.getMessage())));
+            }
+        }).start();
+    }
+
+    private JSObject moveInFiles(File root, String from, String to) throws IOException {
+        File a = TojesusLink.child(root, from), b = TojesusLink.child(root, to);
+        if (!a.isFile()) return new JSObject().put("ok", false).put("why", "missing");
+        if (b.exists()) return new JSObject().put("ok", false).put("why", "exists");
+        File dir = b.getParentFile();
+        if (dir != null && !dir.isDirectory() && !dir.mkdirs()) throw new IOException("폴더를 만들지 못했습니다: " + dir.getName());
+        if (a.renameTo(b)) return new JSObject().put("ok", true);
+        long when = a.lastModified();                                   // 다른 저장소 — 복사 뒤 지우기
+        try (InputStream in = new FileInputStream(a); OutputStream out = new FileOutputStream(b)) { copyAll(in, out); }
+        catch (IOException e) { if (b.exists() && !b.delete()) b.deleteOnExit(); throw e; }
+        if (when > 0 && !b.setLastModified(when)) { /* 날짜를 못 옮기면 다음 재등록이 한 번 더 들일 뿐이다 */ }
+        if (!a.delete()) return new JSObject().put("ok", true).put("left", true);   // 원본을 못 지웠다 — 다음 재등록 때 다시 묻는다
+        return new JSObject().put("ok", true);
+    }
+
+    private JSObject moveInSaf(String from, String to) throws IOException {
+        Uri tree = TojesusLink.pickedTree(getContext());
+        String root = rootId();
+        if (tree == null || root == null) throw new IOException("tojesus 폴더가 연결되어 있지 않습니다");
+        int fs = from.lastIndexOf('/'), ts = to.lastIndexOf('/');
+        String fromDirId = fs < 0 ? root : root + "/" + from.substring(0, fs), leaf = from.substring(fs + 1);
+        Map<String, String[]> fromKids = childrenQuiet(tree, fromDirId);
+        if (!fromKids.containsKey(leaf)) return new JSObject().put("ok", false).put("why", "missing");
+        String srcId = fromKids.get(leaf)[0];                           // 제공자가 정한 실제 id
+        Map<String, String> dirIds = new HashMap<>(); dirIds.put("", root);
+        Map<String, Map<String, String[]>> kidsOf = new HashMap<>();
+        String toDirRel = ts < 0 ? "" : to.substring(0, ts), toLeaf = to.substring(ts + 1);
+        String toDirId = dirFor(tree, toDirRel, dirIds, kidsOf);
+        if (childrenQuiet(tree, toDirId).containsKey(toLeaf)) return new JSObject().put("ok", false).put("why", "exists");
+        Uri src = DocumentsContract.buildDocumentUriUsingTree(tree, srcId);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && leaf.equals(toLeaf)) {
+            try {
+                Uri moved = DocumentsContract.moveDocument(cr(), src,
+                    DocumentsContract.buildDocumentUriUsingTree(tree, fromDirId),
+                    DocumentsContract.buildDocumentUriUsingTree(tree, toDirId));
+                if (moved != null) return new JSObject().put("ok", true);
+            } catch (Exception e) { /* 옮기기를 받지 않는 제공자 — 아래 복사로 */ }
+        }
+        Uri out = DocumentsContract.createDocument(cr(), DocumentsContract.buildDocumentUriUsingTree(tree, toDirId), MIME_BIN, toLeaf);
+        if (out == null) throw new IOException("파일을 만들지 못했습니다");
+        try (InputStream in = cr().openInputStream(src); OutputStream os = cr().openOutputStream(out, "wt")) {
+            if (in == null || os == null) throw new IOException("읽거나 쓰지 못했습니다");
+            copyAll(in, os);
+        } catch (IOException e) {
+            try { DocumentsContract.deleteDocument(cr(), out); } catch (Exception ignored) { /* 반쯤 쓴 사본 — 다음에 다시 */ }
+            throw e;
+        }
+        boolean gone = false;
+        try { gone = DocumentsContract.deleteDocument(cr(), src); } catch (Exception ignored) { /* 원본이 남으면 다음 재등록 때 다시 묻는다 */ }
+        return gone ? new JSObject().put("ok", true) : new JSObject().put("ok", true).put("left", true);
+    }
+
+    private static void copyAll(InputStream in, OutputStream out) throws IOException {
+        byte[] buf = new byte[1 << 16];
+        int n;
+        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
     }
 
     @Override

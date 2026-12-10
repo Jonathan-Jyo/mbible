@@ -31,7 +31,7 @@ test(".rdb 는 참고도서(ref:) — 사라진 자료 고르기도 같은 이�
 });
 
 test("압축을 풀 때 — .wdb 는 ebooks/egw/<언어>, .rdb 는 ebooks/ref", () => {
-  assert.equal(D.placeEntry("ko_DA.wdb").dest, "ebooks/egw/KR/DA.wdb");
+  assert.equal(D.placeEntry("ko_DA.wdb").dest, "ebooks/egw/KR/ko_DA.wdb");   // 파일 이름은 바꾸지 않는다(v6.5.0 대표 결정 — 꺼내 봐도 한글책인 줄 알게)
   assert.equal(D.placeEntry("DA.wdb").dest, "ebooks/egw/EN/DA.wdb");
   assert.equal(D.placeEntry("교회요람.rdb").dest, "ebooks/ref/교회요람.rdb");
   assert.equal(D.placeEntry("tojesus/ebooks/egw/kr/DA.wdb").dest, "ebooks/egw/KR/DA.wdb");   // 언어 폴더는 대문자로
