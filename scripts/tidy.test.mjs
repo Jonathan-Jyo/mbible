@@ -4,8 +4,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 
-const ctx = { window: {}, console };
+const ctx = { window: {}, console, TextDecoder };
 vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(new URL("../js/broken-name.js", import.meta.url), "utf8"), ctx);
 vm.runInContext(fs.readFileSync(new URL("../js/dataset-import.js", import.meta.url), "utf8") + ";window.DatasetImport = DatasetImport;", ctx);
 const D = ctx.window.DatasetImport;
 const plan = (paths, skip) => JSON.parse(JSON.stringify(D.tidyPlan(paths.map(p => ({ path: p, size: 1 })), skip)));

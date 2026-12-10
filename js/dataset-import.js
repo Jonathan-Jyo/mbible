@@ -571,6 +571,10 @@ const DatasetImport = (() => {
     return { ask: true, rel: rest.join("/"), leaf };
   }
 
+  // 이름이 깨진(�) 폴더·파일(A3, v6.6.0) — 판별은 js/broken-name.js 한 곳(매일찬양 담기도 같이 쓴다). 없으면 깨진 것이 없다고 본다
+  const brokenName = (seg) => (typeof BrokenName !== "undefined" ? BrokenName.brokenName(seg) : false);
+  const brokenPath = (path) => (typeof BrokenName !== "undefined" ? BrokenName.brokenPath(path) : null);
+
   // 제자리로 옮길 파일(A1, v6.5.0 대표 요청) — 재등록이 「제자리로 옮길까요?」 묻고 옮긴다. 옮기기만 하고 이름은 그대로.
   //   ① 옛 egwbooks/ 의 책(.wdb·.rdb·.epub·.pdf) → ebooks/egw/<언어>/ · ebooks/ref/
   //   ② 구역 폴더 밖(맨 위·아무 폴더)의 자료 파일(성경·주석·사전·찬미가 자료·책) → 제자리
@@ -580,7 +584,7 @@ const DatasetImport = (() => {
     const keep = new Set(skip || []), seen = new Set(), out = [];
     for (const f of files || []) {
       const path = String((f && f.path) || ""), segs = path.split("/"), leaf = segs[segs.length - 1] || "";
-      if (!DB_EXT.test(leaf) || keep.has(path) || isJunk(leaf)) continue;
+      if (!DB_EXT.test(leaf) || keep.has(path) || isJunk(leaf) || brokenPath(path)) continue;   // 깨진 이름은 옮기지 않는다(A3)
       const top = segs.length >= 2 ? segs[0].toLowerCase() : "";
       const legacy = top === "egwbooks";
       if (!legacy && AREA_KEYS.includes(top)) continue;               // 이미 구역 폴더 안(대소문자는 상관없다)
@@ -643,7 +647,7 @@ const DatasetImport = (() => {
   return { isJunk, fixName, isZip, unzip, sniff, looksLikePack, addPack,
            storeDb, run, summarize, initSql, DB_EXT, AUDIO_EXT,
            canExtract, extractToFolder,
-           AREAS, AREA_KEYS, DIR_KEYS, EGW_LANGS, BOOK_LANG, placeEntry, tidyPlan, destForAsk, isUpToDate, goneDatasets, forgetMtime,
+           AREAS, AREA_KEYS, DIR_KEYS, EGW_LANGS, BOOK_LANG, placeEntry, tidyPlan, brokenName, brokenPath, destForAsk, isUpToDate, goneDatasets, forgetMtime,
            bookFileName, loadTitles, saveTitle, forgetTitle, cleanBookTitle, looseKind, storePdf };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = DatasetImport;

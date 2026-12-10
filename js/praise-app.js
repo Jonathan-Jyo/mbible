@@ -1677,7 +1677,10 @@
       await P.adopt({ slot: "music", uri: st.tree, root: st.root, sub: "praise" });
       toast("tojesus/praise 를 읽는 중…");
       const res = await P.list({ slot: "music" });
-      const all = (res.files || []).slice().sort();
+      const isBroken = (rel) => typeof BrokenName !== "undefined" && !!BrokenName.brokenPath(rel);
+      const brokenN = (res.files || []).filter(isBroken).length;   // 이름이 깨진 폴더의 곡은 담기 후보에서 뺀다(A3, v6.6.0)
+      const all = (res.files || []).filter(rel => !isBroken(rel)).slice().sort();
+      if (brokenN) toast(`이름이 깨진 폴더의 곡 ${brokenN}곡은 뺐습니다 — 첫화면 🔄 재등록에서 어느 폴더인지 알려 드립니다`);
       const fresh = all.filter(rel => !_tojesusDone.has(rel));
       if (!fresh.length) { toast(all.length ? "tojesus/praise 의 곡은 모두 담겨 있습니다 ✓" : "tojesus/praise 에 음원이 없습니다"); return; }
       // 복사하지 않고 그 자리에서 튼다 — 곡 목록에 사는 곳(tj)만 적는다(설계 14항)
