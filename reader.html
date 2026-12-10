@@ -1368,7 +1368,7 @@
 <script src="js/dataset-import.js?v=15"></script>
 <script src="js/epub-rdb.js?v=1"></script>
 <script src="js/pdf-rdb.js?v=2"></script>
-<script src="js/bible-names.js?v=1"></script>
+<script src="js/bible-names.js?v=2"></script>
 <script src="js/nfc-fix.js?v=1"></script>
 <script src="js/backup-core.js?v=8"></script>
 <script src="js/backup-ui.js?v=3"></script>
@@ -3401,7 +3401,7 @@ function _linkBookRefs(root) {
         const ws = starts[k], we = ws + w.textContent.length;
         if (we <= s0 || ws >= e0) return;
         if (!cuts.has(k)) cuts.set(k, []);
-        cuts.get(k).push({ ls: Math.max(s0, ws) - ws, le: Math.min(e0, we) - ws, b: bi + 1, c, v, lang: hit.lang });
+        cuts.get(k).push({ ls: Math.max(s0, ws) - ws, le: Math.min(e0, we) - ws, b: bi + 1, c, v, lang: hit.lang, trad: !!hit.trad });
       });
     }
     // 낱말 조각(.rw)은 그대로 두고 그 안의 글자만 감싼다 — 「옳다(계」에서 「계」만 밑줄
@@ -3413,6 +3413,7 @@ function _linkBookRefs(root) {
         if (r.ls > last) frag.appendChild(document.createTextNode(t.slice(last, r.ls)));
         const a = document.createElement("span");
         a.className = "bk-ref"; a.dataset.rb = r.b; a.dataset.rc = r.c; a.dataset.rv = r.v; a.dataset.rl = r.lang;
+        if (r.trad) a.dataset.rt = "1";   // 번체로 쓴 장절 — 번체 화합본으로(A5, v6.8.0)
         a.textContent = t.slice(r.ls, r.le);
         frag.appendChild(a); last = r.le;
       });
@@ -3423,15 +3424,16 @@ function _linkBookRefs(root) {
 }
 // 장절 미리보기 — 책 창 안에 뜨고, [성경에서 열기]를 누를 때만 책을 닫는다
 // 장절의 언어 → 보일 역본. 지금 고른 역본이 그 언어면 그대로, 아니면 앱에 든 그 언어 역본(v5.47.0)
-function _verForLang(lang) {
+function _verForLang(lang, trad) {
   const cur = state.version || "";
   if (lang === "en") return /^en_/.test(cur) ? cur : "en_nkjv";
-  if (lang === "zh") return /^zh/.test(cur) ? cur : "zh";
+  if (lang === "zh" && trad) return "zh_trad";                       // 번체로 쓴 장절 → 번체 화합본(자료가 없는 판은 showBookVerse 가 간체로 대신, A5 v6.8.0)
+  if (lang === "zh") return cur === "zh" ? cur : "zh";
   if (lang === "ja") return "ja";
   if (lang === "in") return "in";
   return (/^ko_/.test(cur) || /^bdb:/.test(cur)) ? cur : "ko_han";   // 한국어 — 넣어 둔 역본(.bdb)도 그대로
 }
-async function showBookVerse(b, c, v, lang) {
+async function showBookVerse(b, c, v, lang, trad) {
   let box = $("#bk-peek");
   if (!box) {
     box = document.createElement("div"); box.id = "bk-peek"; box.className = "bk-peek";
@@ -3440,7 +3442,9 @@ async function showBookVerse(b, c, v, lang) {
       <div class="bk-peek-acts"><button class="bk-peek-go" id="bk-peek-go">📖 성경에서 열기</button></div>`;
     $("#egw-overlay .sheet").appendChild(box);
   }
-  const ver = _verForLang(lang || "ko");
+  let ver = _verForLang(lang || "ko", trad);
+  // 번체 화합본이 이 판에 없으면(가벼운 판) 간체로 — 먼저 그 절이 있는지 본다
+  if (ver === "zh_trad") { try { if (!(await getChapterVerses(b, c, ver)).some(x => x.v === v && x.text)) ver = "zh"; } catch (e) { ver = "zh"; } }
   $("#bk-peek-ref").textContent = `${BOOKS[b - 1][1]} ${c}:${v} · ${verNameShort(ver)}`;
   $("#bk-peek-text").textContent = "불러오는 중…";
   box.hidden = false;
@@ -3462,7 +3466,7 @@ function closeBookVerse() { const b = $("#bk-peek"); if (b) b.hidden = true; }
 document.addEventListener("click", (e) => {
   const t = e.target; if (!t || !t.closest || state.hlMode) return;   // 형광펜 중이면 칠하기가 먼저
   const w = t.closest("#egw-body .bk-ref");
-  if (w) { e.preventDefault(); showBookVerse(+w.dataset.rb, +w.dataset.rc, +w.dataset.rv, w.dataset.rl); }
+  if (w) { e.preventDefault(); showBookVerse(+w.dataset.rb, +w.dataset.rc, +w.dataset.rv, w.dataset.rl, w.dataset.rt === "1"); }
 });
 
 async function renderEgwPage() {
