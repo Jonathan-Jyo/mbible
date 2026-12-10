@@ -32,5 +32,18 @@
     return (lyrics || []).length <= 1 ? S[0].id : null;
   }
 
-  window.HymnPick = { chooseLyrics, scoreFor, nameOf };
+  // 즐겨부르기·마지막 장을 가사 책마다(A6, v6.9.0). 책 구분이 없던 옛 값(legacy.fav = { 장: 담은 때 }, legacy.last = 장)을
+  //   기본 책(악보와 짝이 맞는 책 — 대개 찬미가)의 것으로 이어 받는다. 이미 책마다 적힌 것이 이긴다(새 것을 덮지 않는다).
+  //   cur = { favBy: { 책id: { 장: 때 } }, lastBy: { 책id: 장 } } → 새 객체(원본은 건드리지 않는다)
+  function adoptLegacy(legacy, cur, defaultBook) {
+    const favBy = Object.assign({}, (cur && cur.favBy) || {}), lastBy = Object.assign({}, (cur && cur.lastBy) || {});
+    if (!defaultBook || !legacy) return { favBy, lastBy };
+    const lf = legacy.fav;
+    if (lf && typeof lf === "object" && !Array.isArray(lf) && Object.keys(lf).length) favBy[defaultBook] = Object.assign({}, lf, favBy[defaultBook] || {});
+    const ll = parseInt(legacy.last, 10);
+    if (ll > 0 && !(lastBy[defaultBook] > 0)) lastBy[defaultBook] = ll;
+    return { favBy, lastBy };
+  }
+
+  window.HymnPick = { chooseLyrics, scoreFor, nameOf, adoptLegacy };
 })();

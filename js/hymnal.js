@@ -80,19 +80,35 @@ const Hymnal = (() => {
 
   // ── 목록 ────────────────────────────────────────────────────────────
   // 마지막으로 연 찬미가 장 — 순서대로 불러 가는 분이 다음 장을 바로 찾게 목록 가운데에 띄운다
-  const LAST_KEY = "bible-hymn-last";
-  function lastChapter() { const n = parseInt(localStorage.getItem(LAST_KEY), 10); return n > 0 ? n : 0; }
-  function saveLast(ch) { try { localStorage.setItem(LAST_KEY, String(ch)); } catch (e) {} }
+  // 가사 책마다 따로 기억한다(A6, v6.9.0) — 「찬미가」와 「새찬송가」를 오가도 섞이지 않게. 옛 키는 기본 책으로 이어 받는다
+  const LAST_KEY = "bible-hymn-last";                       // 옛 자리(책 구분 없음) — 이어 받은 뒤 지운다
+  const LAST_BY_KEY = "bible-hymn-last-by", FAV_BY_KEY = "bible-hymn-favs-by";
+  let _defaultBook = null;                                  // 악보와 짝이 맞는 기본 책 — 옛 값을 이 책 것으로
+  function readObj(k) { try { const o = JSON.parse(localStorage.getItem(k) || "{}"); return o && typeof o === "object" && !Array.isArray(o) ? o : {}; } catch (e) { return {}; } }
+  function writeObj(k, o) { try { localStorage.setItem(k, JSON.stringify(o)); } catch (e) {} }
+  const bookKey = () => _src || _defaultBook || "_";
+  // 옛 값(예전 판·옛 백업 복원)이 있으면 기본 책으로 합치고 옛 자리를 비운다
+  function adoptLegacy() {
+    if (!_defaultBook) return;
+    const lf = localStorage.getItem(FAV_KEY), ll = localStorage.getItem(LAST_KEY);
+    if (lf == null && ll == null) return;
+    let fav = {}; try { fav = JSON.parse(lf || "{}"); } catch (e) {}
+    const r = HymnPick.adoptLegacy({ fav, last: ll }, { favBy: readObj(FAV_BY_KEY), lastBy: readObj(LAST_BY_KEY) }, _defaultBook);
+    writeObj(FAV_BY_KEY, r.favBy); writeObj(LAST_BY_KEY, r.lastBy);
+    try { localStorage.removeItem(FAV_KEY); localStorage.removeItem(LAST_KEY); } catch (e) {}
+  }
+  function lastChapter() { const n = parseInt(readObj(LAST_BY_KEY)[bookKey()], 10); return n > 0 ? n : 0; }
+  function saveLast(ch) { const o = Object.assign({}, readObj(LAST_BY_KEY)); o[bookKey()] = ch; writeObj(LAST_BY_KEY, o); }
 
   // ── ★ 즐겨부르기 (v5.44.0) — { 장: 담은 때 } · 보기 순서는 담은 순서 / 가나다순 ──────────
   const FAV_KEY = "bible-hymn-favs", FAV_SORT_KEY = "bible-hymn-fav-sort";
-  function favs() { try { const o = JSON.parse(localStorage.getItem(FAV_KEY) || "{}"); return o && typeof o === "object" && !Array.isArray(o) ? o : {}; } catch (e) { return {}; } }
+  function favs() { const o = readObj(FAV_BY_KEY)[bookKey()]; return o && typeof o === "object" && !Array.isArray(o) ? o : {}; }
   const isFav = (ch) => favs()[ch] != null;
   function toggleFav(ch) {
     const o = Object.assign({}, favs());
     const on = o[ch] == null;
     if (on) o[ch] = Date.now(); else delete o[ch];
-    try { localStorage.setItem(FAV_KEY, JSON.stringify(o)); } catch (e) {}
+    const all = Object.assign({}, readObj(FAV_BY_KEY)); all[bookKey()] = o; writeObj(FAV_BY_KEY, all);
     toast(on ? `★ ${ch}장을 즐겨부르기에 담았습니다` : `${ch}장을 즐겨부르기에서 뺐습니다`);
     return on;
   }
@@ -114,6 +130,8 @@ const Hymnal = (() => {
     _books = real;
     if (!real.length) { _scoreId = null; renderBookPick(); return null; }
     const scores = await listScores();
+    _defaultBook = HymnPick.chooseLyrics(real, scores, null);   // 고르지 않았을 때의 책 = 옛 값의 주인
+    adoptLegacy();
     const id = HymnPick.chooseLyrics(real, scores, localStorage.getItem(BOOK_KEY));
     _scoreId = HymnPick.scoreFor(id, real, scores);
     _max = 0;
