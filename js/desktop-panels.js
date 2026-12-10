@@ -458,7 +458,8 @@
                 (di.meaning ? di.meaning + ' · ' : '') + q;
             }
           }
-          let html = '<div class="dp-conc-head">' + headHtml + ' — 총 <b>' + rows.length + '</b>회</div>';
+          const verLabel = (typeof _concTextVersion === "function" && typeof verNameShort === "function") ? ' <span class="conc-ver">· ' + verNameShort(_concTextVersion(state.activeOrg)) + ' 본문</span>' : '';
+          let html = '<div class="dp-conc-head">' + headHtml + ' — 총 <b>' + rows.length + '</b>회' + verLabel + '</div>';
           const PAGE = 50;
           const allHits = rows.map(x => ({ b: +x[0], c: +x[1], v: +x[2], bt: x[3] }));
           const show = allHits.slice(0, PAGE);
@@ -469,7 +470,7 @@
             if (di2 && di2.meaning) concTerms = _koTerms(di2.meaning);
           }
           // 역본 본문 미리 로드
-          const ver = state.version;
+          const ver = typeof _concTextVersion === "function" ? _concTextVersion(state.activeOrg) : state.version;   // 원어 자료와 짝인 역본(v6.13.1)
           if (typeof _concChapText === "function") {
             const needs = new Set();
             show.forEach(h => needs.add(h.b + '|' + h.c));
