@@ -11,6 +11,8 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import os from "node:os";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -48,6 +50,18 @@ for (const arch of archs) {
     const dst = path.join(OUT, name);
     fs.copyFileSync(src, dst);
     console.log(`  ${name}  ${(fs.statSync(dst).size / 1048576).toFixed(0)}MB → 산출물EXE/`);
+    // 앱 안 업데이트용 서명(v6.14.0) — 설치 파일 옆에 .sig. 앱에 공개 열쇠가 들어 있는데 비밀 열쇠가 없으면 멈춘다
+    //   (서명 없는 판을 올리면 앱이 받지 않는다). 드라이브에는 .exe 와 .sig 를 함께 올린다
+    const keyFile = process.env.ATJ_UPDATE_KEY || path.join(os.homedir(), ".alwaystojesus", "update-key.pem");
+    const pubKeys = createRequire(import.meta.url)(path.join(DESK, "lib", "update-pubkey.js"));
+    if (fs.existsSync(keyFile)) {
+      run(process.execPath, [path.join(DESK, "scripts", "update-key.mjs"), "sign", dst], ROOT);
+    } else if (pubKeys.length) {
+      console.error(`✗ 서명 열쇠가 없습니다(${keyFile}) — 앱에 공개 열쇠가 들어 있어, 서명 없는 설치 파일은 앱 안 업데이트가 받지 않습니다`);
+      process.exit(1);
+    } else {
+      console.log("  (서명 열쇠를 아직 만들지 않았습니다 — update-key.mjs init. 지금 판은 서명 없이도 앱 안 업데이트가 받습니다)");
+    }
   } else {
     console.log(`▶ dmg 만들기 — ${arch}`);
     run("npx", ["electron-builder", "--mac", "dmg", `--${arch}`, "--publish", "never",
