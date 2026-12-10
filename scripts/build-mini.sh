@@ -42,22 +42,8 @@ JS
 rm -f "$OUT/key.html"
 rm -rf "$OUT/lib/sqljs"   # 자료를 열지 않으므로 sql.js(712KB)도 담지 않는다(v4.35.1)
 rm -rf "$OUT/lib/pdfjs"   # 참고도서 PDF 를 들이지 않으므로 pdf.js(3MB)도 담지 않는다(v4.39.2)
-python3 - "$OUT/data/bible-db" <<'PYTRIM'
-import glob, json, os, sys
-DROP = {"zh", "ja", "in"}
-n = cut = 0
-for f in sorted(glob.glob(os.path.join(sys.argv[1], "*.json"))):
-    d = json.load(open(f, encoding="utf-8"))
-    if isinstance(d.get("versions"), list):
-        d["versions"] = [v for v in d["versions"] if v not in DROP]
-    for verse in d.get("verses", {}).values():
-        for v in list(verse):
-            if v in DROP:
-                del verse[v]; cut += 1
-    json.dump(d, open(f, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
-    n += 1
-print(f"  성경 {n}권 · 중국어·일본어·인도네시아어 칸 {cut:,}개 덜어냄")
-PYTRIM
+# 성경은 역본마다 폴더가 따로다(v6.11.0) — 중국어·일본어·인도네시아어 폴더를 뺀다
+for v in zh zh_trad ja in; do rm -rf "$OUT/data/bible-db/$v" && echo "  성경 역본 덜어냄: $v"; done
 
 # WebView 74 대응(v4.33.2, docs/superpowers/specs/2026-11-26-mini-webview74-design.md)
 #   ① 화면마다 기기 판별(js/mini-compat.js — 멈춤 감시 바로 뒤)과 보정 CSS(mini-gap · mini-fix — </head> 바로 앞,

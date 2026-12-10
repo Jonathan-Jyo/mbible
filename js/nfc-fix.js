@@ -80,7 +80,7 @@
       const nk = nfc(k);
       if (nk === k) continue;
       if (!have.has(nk)) {                       // NFD 만 있다 — 알맹이를 NFC 열쇠로 옮긴다(한 번에 한 벌만 메모리에)
-        const bytes = await store.getBytes(k);
+        const bytes = await (store.getRaw ? store.getRaw(k) : store.getBytes(k));   // 담긴 그대로 옮긴다(악보 Blob 포함)
         if (bytes) { await store.save(nk, store.nameOf(nk), bytes); have.add(nk); }
       }
       await store.remove(k);

@@ -486,9 +486,42 @@ const Hymnal = (() => {
   function lockLandscape() { try { const o = screen.orientation; if (o && o.lock) o.lock("landscape").catch(() => {}); } catch (e) {} }
   function unlockOrientation() { try { const o = screen.orientation; if (o && o.unlock) o.unlock(); } catch (e) {} }
 
+  // 한 장만 잘라 읽는다(v6.11.0, 2차 A2) — 110MB 악보 묶음을 통째로 올리지 않는다.
+  // 목차(이름 → 자리)는 묶음마다 한 번 읽어 둔다. 못 하면 undefined → 예전 길(JSZip 통째)
+  const _zipIdx = {};
+  function toDataUrl(u8) {
+    return new Promise((resolve) => {
+      const fr = new FileReader();
+      fr.onload = () => resolve(fr.result);
+      fr.onerror = () => resolve(null);
+      fr.readAsDataURL(new Blob([u8], { type: "image/png" }));
+    });
+  }
+  async function scoreUrlPartial(id, chapter) {
+    if (!window.ZipEntry || !BdbStore.getBlob) return undefined;
+    const blob = await BdbStore.getBlob(id);
+    if (!blob) return null;
+    let c = _zipIdx[id];
+    if (!c || c.size !== blob.size) {                   // 크기가 다르면 다시 들인 묶음이다 — 목차를 새로 읽는다
+      c = { size: blob.size, ix: await ZipEntry.index(blob).catch(() => null) };
+      _zipIdx[id] = c;
+    }
+    const ix = c.ix;
+    if (!ix) return undefined;                          // 잘라 읽을 수 없는 꼴(zip64 등)
+    const ent = ix.get(`${chapter}.png`) || ix.get(`${chapter}.PNG`);
+    if (!ent) return null;                              // 이 곡이 묶음에 없다
+    const u8 = await ZipEntry.read(blob, ent).catch(() => null);
+    if (!u8) return undefined;
+    return toDataUrl(u8);
+  }
+
   async function scoreUrl(chapter) {
     const id = _scoreId;                    // 고른 가사 책에 맞는 악보만(v5.44.1)
     if (!id) return null;
+    try {
+      const part = await scoreUrlPartial(id, chapter);
+      if (part !== undefined) return part;
+    } catch (e) { /* 아래 예전 길로 */ }
     if (!(await ensureJSZip())) return null;
     try {
       let zip = _zips[id];

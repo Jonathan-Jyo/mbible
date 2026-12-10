@@ -242,8 +242,8 @@ const DatasetImport = (() => {
       if (file.size > PDF_PICK_MAX) return { ok: false, name: file.name, error: `PDF 가 너무 큽니다(${Math.round(PDF_PICK_MAX / 1048576)}MB 넘음) — tojesus 에 넣고 재등록하세요` };
       return storePdf({ data: new Uint8Array(await file.arrayBuffer()) }, file.name.replace(DB_EXT, ""), file.lastModified || 0);
     }
-    const buf = await file.arrayBuffer();
-    const u8 = new Uint8Array(buf);
+    // 머리 64바이트만 먼저 읽어 종류를 가린다 — 악보 묶음(.cmp, 110MB)은 통째로 읽지 않고 Blob 으로 담는다(v6.11.0, 2차 A2)
+    const u8 = new Uint8Array(await file.slice(0, 64).arrayBuffer());
     const zipMagic = u8[0] === 0x50 && u8[1] === 0x4B;                  // "PK" = ZIP(.cmp)
     const sqlMagic = String.fromCharCode(...u8.slice(0, 15)) === "SQLite format 3";
     // 확장자를 안 넘기는 태블릿이 있다 — 내용으로 메운다
@@ -252,6 +252,15 @@ const DatasetImport = (() => {
     if (!ext) return { ok: false, name: file.name, error: "미지원" };
     const name = file.name.replace(DB_EXT, "");
     const mtime = file.lastModified || 0;
+
+    if (ext === "cmp") {                                                // 찬미가 악보(ZIP) — 한 장씩 잘라 읽게 Blob 그대로
+      if (!zipMagic) return { ok: false, name, error: "ZIP 아님" };
+      const id = "hymimg:" + name;
+      if (await isOlderDuplicate(id, mtime)) return { ok: false, name, older: true };
+      await BdbStore.save(id, name, file.slice(0, file.size, "application/zip")); recordMtime(id, mtime);
+      return { ok: true, name, kind: "hymimg", id };
+    }
+    const buf = await file.arrayBuffer();
 
     if (ext === "epub") {                                               // 참고도서 epub → .rdb 로 바꿔 담는다(v5.47.0, js/epub-rdb.js)
       const id = "ref:" + name;
@@ -264,13 +273,6 @@ const DatasetImport = (() => {
       recordMtime(id, mtime); recordConv(id);
       saveTitle(id, r.title);
       return { ok: true, name, kind: "ref", id, pages: r.pages };
-    }
-    if (ext === "cmp") {                                                // 찬미가 악보(ZIP)
-      if (!zipMagic) return { ok: false, name, error: "ZIP 아님" };
-      const id = "hymimg:" + name;
-      if (await isOlderDuplicate(id, mtime)) return { ok: false, name, older: true };
-      await BdbStore.save(id, name, buf); recordMtime(id, mtime);
-      return { ok: true, name, kind: "hymimg", id };
     }
 
     const SQL = await initSql();

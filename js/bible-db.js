@@ -1,5 +1,5 @@
 // ============================================================================
-// BibleDB - 베들레헴 성경 로컬 번들(data/bible-db/*.json)에서
+// BibleDB - 베들레헴 성경 로컬 번들(data/bible-db/<역본>/*.json)에서
 //           장절 참조 하나로 7개 번역본(5개 언어)을 즉시 조회한다.
 // ----------------------------------------------------------------------------
 // · 네트워크: 책 1권(JSON) fetch만 발생, 이후 Service Worker가 캐시 → 오프라인 동작
@@ -27,7 +27,7 @@ const BibleDB = (() => {
   function versionLabel(code) { return VERSION_LABELS[code] || code || ""; }
   // 성경 JSON 내용이 바뀌면(역본 추가·본문 교정 등) 반드시 올릴 것.
   // URL이 함께 바뀌어야 브라우저 디스크 캐시와 Service Worker 캐시가 새 파일을 받는다.
-  const DATA_VER = "2";
+  const DATA_VER = "3";
 
   // ── 한국어 약어 → USFM 코드 (표준 66권 순서와 동일하게 유지) ──
   const KO_BOOK_MAP = {
@@ -56,7 +56,11 @@ const BibleDB = (() => {
   ];
   const BOOK_NUM = Object.fromEntries(BOOK_ORDER.map((code, i) => [code, i + 1]));
 
-  const _bookCache = {}; // { [bookNum]: Promise<bookJson> }
+  // 역본 한 권씩 받는다(v6.11.0, 2차 A2) — data/bible-db/<역본>/NN.json
+  // 예전에는 책 하나에 9역본이 함께 들어 있어 한 역본만 봐도 다 받았고, 받은 책은 끝까지 붙들었다
+  // (성경 전체 검색 한 번이면 40MB 를 풀어 둔 채로 남았다). 이제 최근 것 몇 권만 기억한다.
+  const CACHE_MAX = 24;
+  const _cache = new Map(); // "ver/NN" → Promise<{verses}> (넣은 차례 = 쓴 차례)
 
   // ── 참조 문자열 파싱: "요 3:16-17" / "요 3:16~17" / "요 3:16" / "JHN.3.16-17" ──
   function parseRef(raw) {
@@ -85,18 +89,24 @@ const BibleDB = (() => {
     return null;
   }
 
-  async function fetchBook(bookNum) {
-    if (!_bookCache[bookNum]) {
-      const path = `${DATA_DIR}/${String(bookNum).padStart(2, "0")}.json?v=${DATA_VER}`;
-      _bookCache[bookNum] = fetch(path).then(res => {
-        if (!res.ok) throw new Error(`성경 데이터 로드 실패 (${res.status}): ${path}`);
-        return res.json();
-      }).catch(err => {
-        delete _bookCache[bookNum]; // 실패 시 재시도 가능하도록 캐시 제거
-        throw err;
-      });
+  function fetchVer(bookNum, ver) {
+    const key = `${ver}/${String(bookNum).padStart(2, "0")}`;
+    if (_cache.has(key)) {
+      const p = _cache.get(key); _cache.delete(key); _cache.set(key, p);   // 맨 뒤로 = 방금 씀
+      return p;
     }
-    return _bookCache[bookNum];
+    const path = `${DATA_DIR}/${key}.json?v=${DATA_VER}`;
+    const p = fetch(path).then(res => {
+      if (res.status === 404) return { verses: {} };      // 이 역본에 없는 책
+      if (!res.ok) throw new Error(`성경 데이터 로드 실패 (${res.status}): ${path}`);
+      return res.json();
+    }).catch(err => {
+      _cache.delete(key);   // 실패 시 재시도 가능하도록 캐시 제거
+      throw err;
+    });
+    _cache.set(key, p);
+    while (_cache.size > CACHE_MAX) _cache.delete(_cache.keys().next().value);
+    return p;
   }
 
   function refDisplay(abbrCode, chapter, start, end) {
@@ -112,20 +122,21 @@ const BibleDB = (() => {
 
     const { code, chapter, start, end } = parsed;
     const bookNum = BOOK_NUM[code];
-    const book = await fetchBook(bookNum);
-
     const koVer = (versionChoice && versionChoice.ko) || "ko_han";
     const enVer = (versionChoice && versionChoice.en) || "en_nkjv";
     const zhVer = (versionChoice && versionChoice.zh) || "zh";  // "zh"=간체, "zh_trad"=번체
     const versionMap = { ko: koVer, en: enVer, ja: "ja", zh: zhVer, in: "in" };
 
+    const LANGS = ["ko", "en", "zh", "ja", "in"];
+    // 다섯 언어의 역본을 함께 받는다. 판에 없는 역본(가벼운 판의 중국어 등)은 빈 책으로
+    const books = await Promise.all(LANGS.map(l => fetchVer(bookNum, versionMap[l]).catch(() => ({ verses: {} }))));
     const verses = {}, refs = {};
-    for (const lang of ["ko", "en", "zh", "ja", "in"]) {
-      const vkey = versionMap[lang];
+    LANGS.forEach((lang, li) => {
+      const got = books[li].verses || {};
       const parts = [];
       for (let v = start; v <= end; v++) {
-        const cell = book.verses[`${chapter}.${v}`];
-        if (cell && cell[vkey]) parts.push(cell[vkey]);
+        const t = got[`${chapter}.${v}`];
+        if (t) parts.push(t);
       }
       if (parts.length) {
         verses[lang] = parts.join(" ");
@@ -133,7 +144,7 @@ const BibleDB = (() => {
           ? refDisplay(USFM_TO_KO[code] || code, chapter, start, end)
           : refDisplay(code, chapter, start, end);
       }
-    }
+    });
 
     if (!verses.ko) {
       throw new Error(`선택한 번역본에서 ${refDisplay(code, chapter, start, end)} 구절을 찾을 수 없습니다.`);
@@ -145,5 +156,5 @@ const BibleDB = (() => {
     return { verses, refs, versions, book: bookNum, abbr: code, chapter, start, end };
   }
 
-  return { parseRef, lookup, fetchBook, KO_BOOK_MAP, BOOK_NUM, VERSION_LABELS, VERSION_CHOICES, LEGACY_VERSIONS, versionLabel };
+  return { parseRef, lookup, fetchVer, KO_BOOK_MAP, BOOK_NUM, VERSION_LABELS, VERSION_CHOICES, LEGACY_VERSIONS, versionLabel };
 })();

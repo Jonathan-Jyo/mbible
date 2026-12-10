@@ -51,26 +51,12 @@ for p in sys.argv[1:]:
 PY
 
 # ── 성경 본문 — 역본 둘을 덜어낸다 ───────────────────────────────────────
+# 역본마다 폴더가 따로라(v6.11.0, data/bible-db/<역본>/) 덜 역본의 폴더만 빼고 담는다
 mkdir -p "$OUT/data/bible-db"
-python3 - <<'PY'
-import json, os, glob
-DROP = {"ko_new", "zh_trad"}          # 새번역 · 화합본(번체)
-src, dst = "data/bible-db", "www-light/data/bible-db"
-kept = dropped = 0
-for f in sorted(glob.glob(os.path.join(src, "*.json"))):
-    d = json.load(open(f, encoding="utf-8"))
-    if isinstance(d.get("versions"), list):
-        d["versions"] = [v for v in d["versions"] if v not in DROP]
-    for verse in d.get("verses", {}).values():
-        for v in list(verse):
-            if v in DROP:
-                del verse[v]; dropped += 1
-    # 사람이 읽을 일이 없는 자료다 — 빈칸을 빼 파일을 줄인다
-    json.dump(d, open(os.path.join(dst, os.path.basename(f)), "w", encoding="utf-8"),
-              ensure_ascii=False, separators=(",", ":"))
-    kept += 1
-print(f"  성경 {kept}권 · 역본 칸 {dropped:,}개 덜어냄")
-PY
+for v in data/bible-db/*/; do
+  v="$(basename "$v")"
+  case "$v" in ko_new|zh_trad) echo "  성경 역본 덜어냄: $v";; *) cp -R "data/bible-db/$v" "$OUT/data/bible-db/$v";; esac
+done
 
 echo "  ── 무게 ──"
 du -sh "$OUT" | sed 's/^/    합계 /'

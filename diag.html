@@ -165,7 +165,7 @@
   pending++;
   var t0 = Date.now();
   var x = new XMLHttpRequest();
-  x.open("GET", "data/bible-db/43.json", true);
+  x.open("GET", "data/bible-db/ko_gae/43.json", true);   // 역본별로 나뉨(v6.11.0)
   x.onload = function () {
     var t1 = Date.now();
     if (x.status && x.status !== 200 && x.status !== 0) { row("자료", "요한복음 자료", "못 읽음 — " + x.status, "no"); fatal.push("성경 자료 파일을 읽지 못했습니다(" + x.status + ")"); return done(); }

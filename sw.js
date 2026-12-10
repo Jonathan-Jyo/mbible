@@ -6,7 +6,7 @@
 // ============================================================================
 const APP_VER = "2026-11-26a";            // ← 배포 때마다 갱신
 const CACHE_NAME = "bible-apps-" + APP_VER;
-const DATA_CACHE = "bible-data-v2";   // 불변 자산(성경 JSON·lib) — 버전 갱신에도 유지
+const DATA_CACHE = "bible-data-v3";   // 불변 자산(성경 JSON·lib) — 버전 갱신에도 유지. v3: 성경을 역본별로 나눔(v6.11.0) — 옛 합본 40MB 는 지워진다
                                       // ※ 성경 JSON 내용이 바뀌면(역본 추가 등) 반드시 이 번호를 올릴 것
 
 const SHELL_FILES = [
@@ -109,7 +109,7 @@ self.addEventListener("fetch", (e) => {
   //  · 내용이 바뀌지 않으므로 한 번 받으면 재다운로드 불필요
   //  · 버전과 무관한 DATA_CACHE에 보관 → 앱 업데이트해도 다시 받지 않음
   //  · 성구사전처럼 여러 책(1MB±)을 조회하는 기능의 온라인 속도를 크게 개선
-  if (/\/data\/bible-db\/[^/?]+\.json(\?|$)/.test(e.request.url) || /\/lib\//.test(e.request.url)) {
+  if (/\/data\/bible-db\/(?:[^/?]+\/)?[^/?]+\.json(\?|$)/.test(e.request.url) || /\/lib\//.test(e.request.url)) {
     e.respondWith(
       // 캐시 미스일 때는 HTTP 캐시까지 우회(reload) — 그러지 않으면 브라우저 디스크에
       // 남아 있던 예전 성경 JSON을 새 DATA_CACHE에 그대로 다시 담아 버린다.
