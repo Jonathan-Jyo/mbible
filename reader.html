@@ -210,6 +210,16 @@
   body.hl-mode #reader .cmt-ref { text-decoration: none; color: inherit; }   /* 칠하는 중에는 그냥 글 */
   /* 같은 장 안의 「M절」 링크 — 밑줄·색 없이 누르면 가기만(v5.41.0 대표 요청) */
   .cmt-ref.cmt-ref-quiet { color: inherit; text-decoration: none; }
+  /* 원어사전 본문의 장절 — 누르면 작은 창에 그 절만(본문은 옮기지 않는다, v6.3.0) */
+  .dict-ref { color: var(--gold); text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px; cursor: pointer; border-radius: 3px; }
+  .dict-ref:hover, .dict-ref:focus-visible { text-decoration-style: solid; outline: none; background: rgba(201,168,76,0.12); }
+  .vr-peek { position: fixed; z-index: 120; width: min(420px, calc(100vw - 24px)); max-height: 46vh; overflow: auto;
+    background: var(--bg2); color: var(--text); border: 1px solid var(--gold); border-radius: 12px;
+    box-shadow: 0 8px 28px rgba(0,0,0,0.22); padding: 10px 14px 12px; font-size: 15px; line-height: 1.7; }
+  .vr-peek[hidden] { display: none; }
+  .vr-peek-head { display: flex; align-items: center; gap: 8px; color: var(--gold); font-size: 13px; font-weight: 700; margin-bottom: 4px; }
+  .vr-peek-x { margin-left: auto; background: none; border: 0; color: var(--dim); font-size: 15px; cursor: pointer; padding: 0 4px; }
+  .vr-peek-v { color: var(--gold); font-size: 11px; font-weight: 700; margin-right: 4px; vertical-align: super; }
   .cmt-ref.cmt-ref-quiet:hover, .cmt-ref.cmt-ref-quiet:focus-visible { text-decoration: none; }
   .inline-cmt.ic-commentary { border-left-color: rgba(201,168,76,0.5); color: var(--cmt-text); }
   .inline-cmt .ic-src { color: var(--gold); font-weight: 700; font-size: 0.9em; opacity: 0.9; margin-right: 3px; }
@@ -4218,6 +4228,7 @@ async function _renderPanelDict(tk) {
   }
   const head = await _dictHeadHTML(tk, toggle);
   el.innerHTML = head + body;
+  _linkDictRefs(el);   // 사전 본문의 장절 — 누르면 작은 창(v6.3.0)
 }
 // 원어 글자(יוֹם) 찾기 — v6.1.2 대표 요청: 원어사전 머리에 「H3117」과 원어 글자를 함께
 //  ① 누른 낱말에 원어가 있으면(원전분해 역본) 그것 ② 넣어 둔 원전분해 역본에서 같은 코드의 낱말(모음 부호 있음)
@@ -4250,6 +4261,75 @@ async function _dictHeadHTML(tk, toggle) {
   const code = tk.lang + tk.code;
   return `<div class="dict-head"><span class="dict-orig">${ow ? `<span dir="${tk.lang === "G" ? "ltr" : "rtl"}" lang="${tk.lang === "G" ? "grc" : "he"}">${escapeHtml(ow)}</span> ` : ""}<span class="dict-code">${escapeHtml(code)}</span></span>${toggle}</div>`;
 }
+// ── 원어사전 본문의 성경절 → 작은 창(미니창)으로 보기 (v6.3.0 대표 요청) ─────────────────
+//  주석과 같은 규칙으로 장절을 찾되(한국어 약자 _CMT_REF_RE · 이어 적힌 「, 17」), 누르면 본문을 옮기지 않고
+//  누른 자리 옆 작은 창에 그 절을 보인다 — 단순 참고용. 역본은 지금 본문과 같은 것(state.version).
+//  영문 사전의 「Gen. 1:5」「1 Cor 13:4」 꼴은 js/bible-names.js 로 찾는다
+function _linkDictRefs(root) {
+  if (!root) return;
+  try { _linkCmtRefs(root); } catch (e) { /* 장절 찾기를 못 하면 글 그대로 */ }
+  root.querySelectorAll(".cmt-ref").forEach(a => {          // 주석용 링크(누르면 이동)를 사전용(미니창)으로
+    a.className = "dict-ref"; a.title = "누르면 이 절을 작은 창에 보입니다";
+    const r = a.textContent.match(/[-~–]\s?(\d{1,3})\s*[,;.)」]*$/); if (r) a.dataset.ve = r[1];
+  });
+  if (typeof BibleNames === "undefined") return;
+  _textNodes(root, ".dict-ref, .dict-head").forEach(node => {
+    const t = node.nodeValue; if (!/\d\s?[:.]\s?\d/.test(t)) return;
+    const hits = BibleNames.find(t, { bookLang: "en" }).filter(h => h.lang !== "ko" && h.c && h.v);
+    if (!hits.length) return;
+    const frag = document.createDocumentFragment(); let last = 0;
+    hits.sort((x, y) => x.start - y.start).forEach(h => {
+      if (h.start < last) return;
+      if (h.start > last) frag.appendChild(document.createTextNode(t.slice(last, h.start)));
+      const a = document.createElement("span");
+      a.className = "dict-ref"; a.setAttribute("role", "link"); a.tabIndex = 0; a.title = "누르면 이 절을 작은 창에 보입니다";
+      a.dataset.b = h.b; a.dataset.c = h.c; a.dataset.v = h.v; a.textContent = t.slice(h.start, h.end);
+      frag.appendChild(a); last = h.end;
+    });
+    if (last < t.length) frag.appendChild(document.createTextNode(t.slice(last)));
+    node.parentNode.replaceChild(frag, node);
+  });
+}
+async function showVerseRefPeek(a) {
+  const b = +a.dataset.b, c = +a.dataset.c, v = +a.dataset.v;
+  if (!b || !c || !v || !BOOKS[b - 1]) return;
+  const ve = Math.min(Math.max(+a.dataset.ve || v, v), v + 11);   // 범위는 12절까지
+  let box = $("#vr-peek");
+  if (!box) {
+    box = document.createElement("div"); box.id = "vr-peek"; box.className = "vr-peek"; box.setAttribute("role", "dialog");
+    box.innerHTML = `<div class="vr-peek-head"><span id="vr-peek-ref"></span><button class="vr-peek-x" onclick="closeVerseRefPeek()" title="닫기 (Esc)">✕</button></div><div id="vr-peek-text"></div>`;
+    document.body.appendChild(box);
+  }
+  const ver = state.version;   // 본문과 같은 역본(대표 요청)
+  $("#vr-peek-ref").textContent = `${BOOKS[b - 1][1]} ${c}:${v}${ve > v ? "-" + ve : ""} · ${verNameShort(ver)}`;
+  const tx = $("#vr-peek-text"); tx.textContent = "불러오는 중…";
+  box.hidden = false;
+  // 누른 장절 바로 아래(모자라면 위)에, 화면 밖으로 나가지 않게
+  const r = a.getBoundingClientRect(), W = box.offsetWidth, H = Math.min(box.offsetHeight || 160, innerHeight * 0.46);
+  box.style.left = Math.max(12, Math.min(r.left, innerWidth - W - 12)) + "px";
+  box.style.top = (r.bottom + 8 + H < innerHeight ? r.bottom + 8 : Math.max(12, r.top - H - 8)) + "px";
+  try {
+    const rows = (await getChapterVerses(b, c, ver)).filter(x => x.v >= v && x.v <= ve);
+    tx.innerHTML = rows.length
+      ? rows.map(x => (ve > v ? `<span class="vr-peek-v">${x.v}</span>` : "") + escapeHtml(x.text)).join(" ")
+      : `<span style="color:var(--dim)">이 역본에 그 절이 없습니다.</span>`;
+  } catch (e) { tx.textContent = "본문을 불러오지 못했습니다."; }
+  // 늦게 그려져 높이가 바뀌면 다시 화면 안으로
+  const h2 = box.offsetHeight;
+  if (parseFloat(box.style.top) + h2 > innerHeight - 8) box.style.top = Math.max(12, r.top - h2 - 8) + "px";
+}
+function closeVerseRefPeek() { const b = $("#vr-peek"); if (b) b.hidden = true; }
+document.addEventListener("click", (e) => {
+  const t = e.target; if (!t || !t.closest) return;
+  const a = t.closest(".dict-ref");
+  if (a) { e.preventDefault(); e.stopPropagation(); showVerseRefPeek(a); return; }
+  const box = $("#vr-peek");
+  if (box && !box.hidden && !t.closest("#vr-peek")) closeVerseRefPeek();   // 바깥을 누르면 닫힘
+}, true);
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { const box = $("#vr-peek"); if (box && !box.hidden) { closeVerseRefPeek(); e.stopPropagation(); } }
+  else if ((e.key === "Enter" || e.key === " ") && e.target.classList && e.target.classList.contains("dict-ref")) { e.preventDefault(); showVerseRefPeek(e.target); }
+});
 // 로드된 원어사전(.dct)을 언어별로 분류
 async function _dictSources() {
   const dicts = await listDicts();
@@ -4289,6 +4369,7 @@ async function renderStrongDict() {
   // 원어(표제어)는 좌측에 크게, 토글은 우측 정렬 (히브리어도 원어는 좌측) — 원어 글자와 코드를 함께(v6.1.2)
   const head = await _dictHeadHTML(tk, toggle);
   el.innerHTML = head + body;
+  _linkDictRefs(el);   // 사전 본문의 장절 — 누르면 작은 창(v6.3.0)
   if (jb) jb.style.display = body ? "" : "none";
 }
 function setDictLang(lang) {
