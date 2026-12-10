@@ -442,7 +442,14 @@ async function askAndInstall(hit) {
   let staged;
   try { staged = await updater.stageInstaller(hit.abs); }
   catch (e) { dialog.showErrorBox("업데이트", "설치 파일을 준비하지 못했습니다: " + ((e && e.message) || e)); return; }
-  updater.launchInstaller(staged);
+  // 관리자 확인 창을 거쳐 설치 파일을 띄운다 — 정말 시작됐을 때만 앱을 끝낸다([아니요]면 그대로 쓴다)
+  const started = await updater.launchInstaller(staged);
+  if (!started) {
+    await dialog.showMessageBox(mainWin, { type: "info", title: "업데이트", message: "업데이트를 하지 않았습니다",
+      detail: "관리자 확인 창에서 [아니요]를 눌렀거나 설치 파일을 실행하지 못했습니다. 지금 판을 그대로 씁니다.\n다시 하려면 도움말 › 🔄 업데이트 확인.",
+      buttons: ["확인"] });
+    return;
+  }
   quitting = true;
   app.quit();   // 설치 파일이 앱 파일을 덮으려면 앱이 먼저 끝나야 한다
 }
@@ -508,6 +515,7 @@ app.whenReady().then(() => {
   // 켤 때 한 번 새 판을 살핀다(조용히 — 없으면 아무 말 없다). 설치된 앱에서만 — 개발 실행은 DESKTOP_UPDATE_DIRS 로 시험할 때만
   if (process.platform === "win32" && !SMOKE && !E2E && (app.isPackaged || process.env.DESKTOP_UPDATE_DIRS)) {
     setTimeout(() => checkForUpdate().catch(e => console.error("[desktop] 업데이트 확인 실패", e)), 12000);
+    updater.cleanupStaged().catch(() => {});   // 지난 업데이트 때 임시 폴더에 둔 설치 파일 사본
   }
   if (SMOKE) smoke().catch(e => { console.error(e); app.exit(1); });
   if (E2E) mainWin.webContents.once("did-finish-load", () => {
