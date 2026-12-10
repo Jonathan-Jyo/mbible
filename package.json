@@ -33,6 +33,7 @@
     "test:tidy": "node --test scripts/tidy.test.mjs",
     "test:broken": "node --test scripts/broken-name.test.mjs",
     "test:koalias": "node --test scripts/ko-alias.test.mjs",
-    "test:conv": "node --test scripts/conv-ver.test.mjs"
+    "test:conv": "node --test scripts/conv-ver.test.mjs",
+    "test:a2": "node --test scripts/zip-entry.test.mjs scripts/bdb-trim.test.mjs scripts/bible-db-split.test.mjs"
   }
 }

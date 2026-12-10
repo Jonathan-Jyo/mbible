@@ -1349,8 +1349,8 @@
 <script src="js/version.js?v=1"></script>
   <script src="js/welcome.js?v=2"></script>
 <script src="lib/sqljs/sql-wasm.js"></script>
-<script src="js/bdb-store.js?v=7"></script>
-<script src="js/bible-db.js?v=5"></script>
+<script src="js/bdb-store.js?v=8"></script>
+<script src="js/bible-db.js?v=6"></script>
 <script src="js/tags.js?v=16"></script>
 <script src="js/user-verses.js?v=8"></script>
 <script src="js/attach-store.js?v=3"></script>
@@ -1365,11 +1365,11 @@
 <script src="lib/jszip.min.js"></script>
 <script src="js/hymn-source.js?v=1"></script>
 <script src="js/broken-name.js?v=1"></script>
-<script src="js/dataset-import.js?v=16"></script>
+<script src="js/dataset-import.js?v=17"></script>
 <script src="js/epub-rdb.js?v=2"></script>
 <script src="js/pdf-rdb.js?v=3"></script>
 <script src="js/bible-names.js?v=2"></script>
-<script src="js/nfc-fix.js?v=1"></script>
+<script src="js/nfc-fix.js?v=2"></script>
 <script src="js/backup-core.js?v=8"></script>
 <script src="js/backup-ui.js?v=3"></script>
 <script src="js/egw-link.js?v=1"></script>
@@ -1520,12 +1520,54 @@ let _sqlPromise = null; const _sqlDbs = {};
 function initSql() { if (!_sqlPromise) _sqlPromise = initSqlJs({ locateFile: f => "lib/sqljs/" + f }); return _sqlPromise; }
 // 자료(.bdb·주석·원어…)를 통째로 메모리에 올린다 — 소형폰에서 메모리가 뛰는 곳이라 활동 기록에 남긴다(v4.33.8 · boot-guard 의 __act)
 const _act = (t) => { try { if (window.__act) window.__act(t); } catch (e) { /* 기록 못 해도 그만 */ } };
+// 열린 자료가 쌓이지 않게(v6.11.0, 2차 A2) — 예전에는 한 번 연 자료를 앱을 끌 때까지 붙들었다.
+// 주석 서너 권(70MB·47MB·39MB…)을 차례로 열면 수백 MB 가 되어 폰이 꺼질 수 있었다.
+// 열린 자료의 크기 합이 기기 메모리에 맞춘 한도를 넘으면, 오래 안 쓴 것부터 닫는다.
+// 지금 보는 역본·주석·원어·책과 방금(5초 안) 쓴 것은 닫지 않는다 — 다시 쓰면 다시 연다.
+const _sqlUse = {};                       // id → { at: 마지막으로 쓴 때, size: 바이트 }
+const BDB_RECENT_MS = 5000;
+function bdbBudget() {
+  const gb = Number(navigator.deviceMemory) || 0;   // 크롬·안드로이드 웹뷰·일렉트론이 알려 준다(최대 8)
+  if (gb >= 8) return 400 * 1048576;
+  if (gb >= 4) return 200 * 1048576;
+  if (gb > 0) return 120 * 1048576;
+  return 150 * 1048576;
+}
+function closeBdb(id) {
+  if (_sqlDbs[id]) { try { _sqlDbs[id].close(); } catch (e) { /* 이미 닫힘 */ } }
+  delete _sqlDbs[id]; delete _sqlUse[id];
+}
+function _bdbPinned() {
+  const g = state._egw, out = new Set([state.version, state.commentary, state.activeOrg, ...(state.inlineIds || []), ...(state.parallel ? (state.parVersions || []) : [])]);
+  if (g && g.ids) { out.add(g.ids.ko); out.add(g.ids.en); }
+  return out;
+}
+function trimBdbs(keepId) {
+  const ids = Object.keys(_sqlDbs);
+  let total = ids.reduce((n, id) => n + ((_sqlUse[id] && _sqlUse[id].size) || 0), 0);
+  const budget = bdbBudget();
+  if (total <= budget) return;
+  const pin = _bdbPinned(), now = Date.now();
+  const old = ids.filter(id => id !== keepId && !pin.has(id) && now - ((_sqlUse[id] && _sqlUse[id].at) || 0) > BDB_RECENT_MS)
+    .sort((a, b) => ((_sqlUse[a] && _sqlUse[a].at) || 0) - ((_sqlUse[b] && _sqlUse[b].at) || 0));
+  for (const id of old) {
+    if (total <= budget) break;
+    total -= (_sqlUse[id] && _sqlUse[id].size) || 0;
+    _act("자료 닫음 " + id);
+    closeBdb(id);
+  }
+}
 async function openBdb(id) {
-  if (_sqlDbs[id]) return _sqlDbs[id];
+  if (_sqlDbs[id]) { if (_sqlUse[id]) _sqlUse[id].at = Date.now(); return _sqlDbs[id]; }
   _act("자료 꺼냄 " + id);
   const bytes = await BdbStore.getBytes(id); if (!bytes) throw new Error("역본 데이터를 찾을 수 없습니다.");
   _act("자료 열기 " + id + " " + Math.round((bytes.byteLength || 0) / 1048576) + "MB (열린 자료 " + (Object.keys(_sqlDbs).length + 1) + "개)");
-  const SQL = await initSql(); const db = new SQL.Database(new Uint8Array(bytes)); _sqlDbs[id] = db; return db;
+  const SQL = await initSql();
+  if (_sqlDbs[id]) { _sqlUse[id].at = Date.now(); return _sqlDbs[id]; }     // 기다리는 사이 다른 곳이 먼저 열었다
+  const db = new SQL.Database(new Uint8Array(bytes));
+  _sqlDbs[id] = db; _sqlUse[id] = { at: Date.now(), size: bytes.byteLength || 0 };
+  trimBdbs(id);
+  return db;
 }
 function bdbTable(db) { const r = db.exec("SELECT name FROM sqlite_master WHERE type='table' AND lower(name)='bible' LIMIT 1"); return (r.length && r[0].values.length) ? r[0].values[0][0] : "Bible"; }
 function cleanBdb(t) { if (!t) return ""; return String(t).replace(/→[\s\S]*$/,"").replace(/<[^>]+>/g,"").replace(/[①-⑳]/g,"").replace(/\s+/g," ").trim(); }
@@ -1535,16 +1577,16 @@ function cleanBdb(t) { if (!t) return ""; return String(t).replace(/→[\s\S]*$/
 // ═══════════════════════════════════════════
 async function getMaxChapter(bookNum, version) {
   if (isBdb(version)) { const db = await openBdb(version), t = bdbTable(db); const r = db.exec(`SELECT MAX(chapter) FROM "${t}" WHERE book=${bookNum}`); return ((r.length && r[0].values[0][0]) || 0) || 1; }
-  const book = await BibleDB.fetchBook(bookNum); const chs = Object.keys(book.verses).map(k => +k.split(".")[0]); return chs.length ? Math.max(...chs) : 1;
+  const book = await BibleDB.fetchVer(bookNum, version); const chs = Object.keys(book.verses).map(k => +k.split(".")[0]); return chs.length ? Math.max(...chs) : 1;
 }
 async function getVerseCount(bookNum, chapter, version) {
   if (isBdb(version)) { const db = await openBdb(version), t = bdbTable(db); const r = db.exec(`SELECT MAX(verse) FROM "${t}" WHERE book=${bookNum} AND chapter=${chapter}`); return ((r.length && r[0].values[0][0]) || 0); }
-  const book = await BibleDB.fetchBook(bookNum); const vs = Object.keys(book.verses).filter(k => k.startsWith(chapter + ".")).map(k => +k.split(".")[1]); return vs.length ? Math.max(...vs) : 0;
+  const book = await BibleDB.fetchVer(bookNum, version); const vs = Object.keys(book.verses).filter(k => k.startsWith(chapter + ".")).map(k => +k.split(".")[1]); return vs.length ? Math.max(...vs) : 0;
 }
 async function getChapterVerses(bookNum, chapter, version) {
   if (isBdb(version)) { const db = await openBdb(version), t = bdbTable(db); const r = db.exec(`SELECT verse, btext FROM "${t}" WHERE book=${bookNum} AND chapter=${chapter} ORDER BY verse`); if (!r.length) return []; return r[0].values.map(([v, txt]) => ({ v: +v, text: cleanBdb(txt) })); }
-  const book = await BibleDB.fetchBook(bookNum);
-  return Object.keys(book.verses).filter(k => k.startsWith(chapter + ".")).map(k => ({ v: +k.split(".")[1], text: book.verses[k][version] || "" })).filter(x => x.text).sort((a, b) => a.v - b.v);
+  const book = await BibleDB.fetchVer(bookNum, version);
+  return Object.keys(book.verses).filter(k => k.startsWith(chapter + ".")).map(k => ({ v: +k.split(".")[1], text: book.verses[k] || "" })).filter(x => x.text).sort((a, b) => a.v - b.v);
 }
 
 // ═══════════════════════════════════════════
@@ -2285,9 +2327,9 @@ async function runSearch() {
     } else {
       for (let b = sb; b <= eb; b++) {
         box.innerHTML = `<div class="reader-msg" style="font-size:13px">검색 중… ${b - sb + 1}/${eb - sb + 1}권</div>`;
-        const book = await BibleDB.fetchBook(b);
+        const book = await BibleDB.fetchVer(b, version);
         for (const k of Object.keys(book.verses)) {
-          const text = book.verses[k][version]; if (!text) continue;
+          const text = book.verses[k]; if (!text) continue;
           if (match(text)) { const [c, v] = k.split(".").map(Number); res.push({ b, c, v, text }); if (single) occ += text.split(terms[0]).length - 1; }
         }
         if (res.length >= SEARCH_MAX) break;
@@ -2384,7 +2426,7 @@ async function runEgwSearch(term) {
       } finally {
         // 원래 열려 있지 않던 책은 닫는다 — 지금 보는 책은 그대로
         const keep = wasOpen || (state._egw && (state._egw.ids.ko === id || state._egw.ids.en === id));
-        if (!keep && _sqlDbs[id]) { try { _sqlDbs[id].close(); } catch (e) { /* 이미 닫힘 */ } delete _sqlDbs[id]; }
+        if (!keep) closeBdb(id);
       }
     }
   } catch (e) {
@@ -2692,7 +2734,7 @@ async function loadOneFile(file) {
   const r = await DatasetImport.storeDb(file);
   if (!r.ok) return r;
   const id = r.id;
-  delete _sqlDbs[id];
+  closeBdb(id);
   if (r.kind === "cmt") { state.commentary = id; saveCmt(); }
   else if (r.kind === "org") { state.activeOrg = id; delete _strongIdx[id]; saveOrg(); }
   else if (r.kind === "bdb") { saveUvOrder([...loadUvOrder().filter(x => x !== id), id]); state.version = id; savePos(); }
@@ -2704,7 +2746,7 @@ async function loadFiles(files) {
   const res = await DatasetImport.run(files, {
     onStatus: (m) => showToast(m),
     onStored: async (r) => {
-      delete _sqlDbs[r.id];
+      closeBdb(r.id);
       if (r.kind === "cmt") { state.commentary = r.id; saveCmt(); }
       else if (r.kind === "org") { state.activeOrg = r.id; delete _strongIdx[r.id]; saveOrg(); }
       else if (r.kind === "bdb") { saveUvOrder([...loadUvOrder().filter(x => x !== r.id), r.id]); state.version = r.id; savePos(); }
@@ -2721,7 +2763,7 @@ $("#bdb-file").addEventListener("change", (e) => { const fs = [...e.target.files
 $("#bdb-folder").addEventListener("change", (e) => { const fs = [...e.target.files]; e.target.value = ""; loadFiles(fs); });
 async function removeBdb(id) {
   if (!confirm("삭제할까요? (기기에서만 제거)")) return;
-  await BdbStore.remove(id); if (_sqlDbs[id]) { try { _sqlDbs[id].close(); } catch (e) {} delete _sqlDbs[id]; }
+  await BdbStore.remove(id); closeBdb(id);
   { const m = _loadMtimes(); if (id in m) { delete m[id]; _saveMtimes(m); } }
   if (id.startsWith("cmt:")) {   // 주석 삭제
     if (state.commentary === id) { state.commentary = null; saveCmt(); }
@@ -3121,7 +3163,7 @@ async function fillBookTitles(ids) {
       const t = r.length ? String(r[0].values[0][0] || "").trim() : "";
       DatasetImport.saveTitle(id, t || BdbStore.nameOf(id)); any = true;
     } catch (e) { DatasetImport.saveTitle(id, BdbStore.nameOf(id)); }
-    if (!wasOpen && _sqlDbs[id]) { try { _sqlDbs[id].close(); } catch (e) {} delete _sqlDbs[id]; }
+    if (!wasOpen) closeBdb(id);
   }
   return any;
 }
@@ -6324,7 +6366,7 @@ async function _loadCmtHlEntries() {
         at: tm ? tm.at : 0, ref: `${IDX_ABBR[b - 1] || ""} ${c}:${v}` });
     }
     const keep = wasOpen || state.commentary === rid || (state.inlineIds || []).includes(rid);
-    if (!keep && _sqlDbs[rid]) { try { _sqlDbs[rid].close(); } catch (e) { /* 이미 닫힘 */ } delete _sqlDbs[rid]; }
+    if (!keep) closeBdb(rid);
   }
   out.sort((a, b) => a.name.localeCompare(b.name) || a.b - b.b || a.c - b.c || a.v - b.v);
   out.forEach((e, i) => { e._i = i; });
@@ -6353,7 +6395,7 @@ async function _loadEgwHlEntries() {
     }
     const g = state._egw;
     const keep = wasOpen || (g && (g.ids.ko === eid || g.ids.en === eid));
-    if (!keep && _sqlDbs[eid]) { try { _sqlDbs[eid].close(); } catch (e) { /* 이미 닫힘 */ } delete _sqlDbs[eid]; }
+    if (!keep) closeBdb(eid);
   }
   out.sort((a, b) => a.label.localeCompare(b.label) || a.pg - b.pg || a.para - b.para);
   out.forEach((e, i) => { e._i = i; });

@@ -31,11 +31,12 @@ def build_version(version):
     cur.execute('CREATE TABLE "Bible" (book INTEGER, chapter INTEGER, verse INTEGER, btext TEXT)')
     rows = 0
     for book_num in range(1, 67):
-        f = SRC / f"{book_num:02d}.json"
+        f = SRC / version / f"{book_num:02d}.json"   # 역본별로 나뉨(v6.11.0, tools/split-bible-db.py)
+        if not f.exists():
+            continue
         data = json.loads(f.read_text(encoding="utf-8"))
         batch = []
-        for key, cell in data["verses"].items():
-            text = cell.get(version)
+        for key, text in data["verses"].items():
             if not text:
                 continue
             c, v = key.split(".")

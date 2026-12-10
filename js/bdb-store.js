@@ -161,7 +161,8 @@ const BdbStore = {
     });
   },
 
-  async getBytes(id) {
+  // 담긴 그대로(ArrayBuffer 또는 Blob) — 옮겨 담기(nfc-fix)처럼 내용을 보지 않는 곳이 쓴다
+  async getRaw(id) {
     if (this.mini()) return null;
     const db = await this.db();
     return new Promise((resolve, reject) => {
@@ -169,6 +170,40 @@ const BdbStore = {
       req.onsuccess = e => resolve(e.target.result ? e.target.result.bytes : null);
       req.onerror = e => reject(e.target.error);
     });
+  },
+
+  // 바이트 통째(ArrayBuffer). 악보 묶음처럼 Blob 으로 담긴 것도 풀어서 준다
+  async getBytes(id) {
+    const raw = await this.getRaw(id);
+    if (raw && typeof Blob !== "undefined" && raw instanceof Blob) return raw.arrayBuffer();
+    return raw;
+  },
+
+  // Blob 으로 — 통째로 메모리에 올리지 않고 필요한 조각만 잘라 읽을 수 있다(v6.11.0, 2차 A2).
+  // 옛 판이 ArrayBuffer 로 담은 것은 한 번만 Blob 으로 바꿔 다시 담는다. 다시 꺼낸 Blob 은
+  // 브라우저가 디스크에 둔 것을 가리키므로, 그 뒤로는 통째로 읽지 않는다
+  async getBlob(id) {
+    let raw = await this.getRaw(id);
+    if (!raw) return null;
+    if (raw instanceof Blob) return raw;
+    const m = (this._loadMeta() || []).find(x => x.id === id);
+    const name = (m && m.name) || this.nameOf(id);
+    const savedAt = (m && m.savedAt) || Date.now();
+    let blob = new Blob([raw]); raw = null;            // 옛 바이트는 곧바로 놓는다
+    try {
+      const db = await this.db();
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(this.STORE, "readwrite");
+        tx.objectStore(this.STORE).put({ id, name, bytes: blob, savedAt });   // 옛 기록을 다시 읽지 않고 덮는다
+        tx.oncomplete = () => resolve();
+        tx.onerror = e => reject(e.target.error);
+      });
+      blob = null;
+      const again = await this.getRaw(id);
+      return again instanceof Blob ? again : null;
+    } catch (e) {
+      return blob;        // 다시 담지 못해도 이번에는 메모리의 Blob 으로 본다
+    }
   },
 
   async remove(id) {
