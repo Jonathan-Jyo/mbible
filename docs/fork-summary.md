@@ -123,6 +123,8 @@ window.LIGHT_VERSION = "v3.0.1";
 
 ## 5. 배포
 
+> **2026-12-10 고침** — 아래는 옛 손 배포 방법이다. 지금 `mbible` 은 GitHub 푸시마다 저장소 뿌리를 **저절로** 배포하고(2차 B1 결정: 그대로 둔다), `mbiblem`(light) 은 11-22 뒤로 올리지 않아 옛 판에 멈춰 있다. 손으로 부르지 않는다.
+
 ```bash
 npx netlify deploy --prod --dir www       --site 2b2dc16d-188b-4401-928b-2cd94ef52af9   # mbible
 npx netlify deploy --prod --dir www-light --site 77f3f03d-9c0b-40d9-8e3e-e14096751280   # mbiblem
