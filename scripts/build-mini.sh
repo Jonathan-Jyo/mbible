@@ -68,6 +68,8 @@ for f in ("index.html", "reader.html", "listen.html", "praise.html"):
 PY
 #   ② 칸 사이 띄우기 대체 CSS 를 원본 CSS 에서 만든다
 node scripts/mini-cssfix.mjs "$OUT" | sed 's/^/  /'
+#   ②-1 크롬 74 에 없는 기능(API)을 확인 없이 쓰는 곳이 있으면 멈춘다 — 문법 바꾸기가 주석(mini-ok)을 지우기 전에(2026-12-10, 2차 B2)
+node scripts/mini-api.mjs "$OUT"
 #   ③ 스크립트를 크롬 74 문법으로 바꾸고 검사한다(남으면 여기서 멈춘다 — set -e 와 pipefail)
 node scripts/mini-transpile.mjs "$OUT" | sed 's/^/  /'
 
