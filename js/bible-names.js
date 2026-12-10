@@ -81,6 +81,16 @@
     ["启示录","啟示錄","启","啟"]
   ];
 
+  // 번체에만 있는 글자(A5, v6.8.0) — 줄마다 「간체 이름 · 번체 이름 · 간체 약자 · 번체 약자」에서 번체 쪽에만 있는 글자를 모은다.
+  //   책 이름에 이 글자가 있으면 번체로 쓴 장절(trad) — 보는 쪽이 번체 화합본(zh_trad)으로 보인다
+  const TRAD = new Set();
+  ZH.forEach(row => {
+    const addDiff = (t, s) => { if (t && s && t !== s) for (const ch of t) if (!s.includes(ch)) TRAD.add(ch); };
+    addDiff(row[1], row[0]);
+    if (row.length >= 4) addDiff(row[3], row[2]);
+  });
+  const isTrad = (name) => { for (const ch of name) if (TRAD.has(ch)) return true; return false; };
+
   const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   // 「1 Cor」 → 1 Cor · 1Cor · I Cor (II·III 도)
   function variants(name) {
@@ -123,7 +133,9 @@
         if (!c || !v) continue;
         const s = m.index, e = m.index + m[0].length;
         if (taken(s, e)) continue;
-        out.push({ start: s, end: e, b: pick.b, c, v, lang: pick.lang });
+        const hit = { start: s, end: e, b: pick.b, c, v, lang: pick.lang };
+        if (pick.lang === "zh" && isTrad(m[1])) hit.trad = true;
+        out.push(hit);
       }
     }
     return out.sort((a, b) => a.start - b.start);
