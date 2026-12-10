@@ -183,6 +183,44 @@ const Tojesus = (() => {
   }
 
   // ── 재등록 ─────────────────────────────────────────────────────────
+  // ── 제자리로 옮기기(A1, v6.5.0 대표 요청) ─────────────────────────────
+  //   옛 egwbooks/ 의 책과 구역 폴더 밖 자료 파일을 한 번 묻고 제자리로 옮긴다. 옮기기만 하고 파일 이름은 그대로(대표 결정).
+  //   「그대로 두기」를 고르면 그 파일들은 다시 묻지 않는다 — 새로 생긴 파일만 묻는다(bible-tj-tidy-skip).
+  //   자리에 같은 이름이 이미 있으면 덮어쓰지 않고 남긴다. 앱 안 이름은 그대로라 형광펜·기록이 이어진다(bookFileName)
+  const TIDY_SKIP_KEY = "bible-tj-tidy-skip";
+  function tidySkip() { try { return JSON.parse(localStorage.getItem(TIDY_SKIP_KEY) || "[]") || []; } catch (e) { return []; } }
+  function addTidySkip(paths) {
+    const all = new Set(tidySkip()); paths.forEach(p => all.add(p));
+    try { localStorage.setItem(TIDY_SKIP_KEY, JSON.stringify([...all].slice(-500))); } catch (e) {}
+  }
+  async function tidyUp(P, sc, say) {
+    const out = { moved: 0, kept: [], failed: [], declined: 0 };
+    if (!P.moveFile || !D().tidyPlan) return out;
+    const plan = D().tidyPlan(sc.files || [], tidySkip());
+    if (!plan.length) return out;
+    const dirOf = (p) => p.split("/").slice(0, -1).join("/") + "/";
+    const lines = plan.slice(0, 8).map(x => `· ${x.from}\n    → ${dirOf(x.to)}`).join("\n") + (plan.length > 8 ? `\n… 외 ${plan.length - 8}개` : "");
+    if (!confirm(`제자리가 아닌 곳에 둔 자료 파일이 ${plan.length}개 있습니다:\n\n${lines}\n\n제자리로 옮길까요? 이름은 그대로이고, 형광펜·기록도 그대로 이어집니다.\n\n[취소]를 누르면 그대로 두고, 이 파일들은 다시 묻지 않습니다(지금처럼 읽습니다).`)) {
+      addTidySkip(plan.map(x => x.from)); out.declined = plan.length;
+      return out;
+    }
+    let i = 0;
+    for (const x of plan) {
+      i++; say(`제자리로 옮기는 중… ${i}/${plan.length} — ${leafOf(x.from)}`);
+      try {
+        const r = await P.moveFile({ from: x.from, to: x.to });
+        if (r && r.ok) out.moved++;
+        else if (r && r.why === "exists") out.kept.push(x.from);
+        else if (!(r && r.why === "missing")) out.failed.push(`${x.from} — ${(r && r.why) || "옮기지 못함"}`);
+      } catch (e) {
+        out.failed.push(`${x.from} — ${(e && e.message) || e}`);
+        if (e && e.code === "READ_ONLY") break;                        // 이 기기에서는 SD카드에 쓸 수 없다 — 나머지도 같다
+      }
+    }
+    if (out.kept.length) addTidySkip(out.kept);                         // 자리에 같은 이름이 있는 것은 다시 묻지 않는다
+    return out;
+  }
+
   async function reregister(say) {
     say = say || (() => {});
     let st = await ensureLinked();
@@ -202,6 +240,8 @@ const Tojesus = (() => {
     }
     say("구역 폴더를 맞추는 중…");
     await P.ensureDirs({ names: D().DIR_KEYS || D().AREA_KEYS, marker: marker() });   // 옛 egwbooks 는 새로 만들지 않는다(v5.46.0)
+    const tidy = await tidyUp(P, sc, say);                              // 옛 자리·구역 밖 자료 → 제자리(A1, v6.5.0)
+    if (tidy.moved) sc = await P.scan();                                // 옮긴 자리로 다시 훑는다
     const by = {};
     D().AREA_KEYS.forEach(k => { by[k] = []; });
     const stray = [];
@@ -216,7 +256,7 @@ const Tojesus = (() => {
       if (k && loose[k]) loose[k].push(f);
       else if (k) stray.push(f.path);              // 맨 위 안내(00_읽어주세요.md)·표지(tojesus.json)는 말하지 않는다
     }
-    const rep = { at: Date.now(), where: st.where, path: st.path, way: st.way, cut: !!sc.cut, stray,
+    const rep = { at: Date.now(), where: st.where, path: st.path, way: st.way, cut: !!sc.cut, stray, tidy,
       db: { added: 0, same: 0, failed: [], gone: [], epubs: 0, pdfs: 0, scans: [] }, packs: 0, hymn: null, praise: {}, audio: {}, inbox: [], quota: false };
 
     // ① 자료 → 앱 안으로(새것만). 날짜로 먼저 견주어 같은 것은 읽지도 않는다
@@ -492,7 +532,9 @@ const TojesusUI = (() => {
     if (r.praise.gone) bits.push(`🚫 찬양 원본 없음 ${r.praise.gone}`);
     if (r.db.gone && r.db.gone.length) bits.push(`폴더에 없는 자료 ${r.db.gone.length}`);
     if (r.loose && r.loose.db) bits.push(`구역 폴더 밖에 둔 자료 ${r.loose.db}개도 살펴봄`);
-    if (r.legacyEgw) bits.push(`옛 egwbooks 폴더의 책 ${r.legacyEgw}권 — ebooks/egw/KR·EN 으로 옮겨 주세요(지금도 읽습니다)`);
+    if (r.tidy && r.tidy.moved) bits.push(`제자리로 옮김 ${r.tidy.moved}개`);
+    if (r.tidy && r.tidy.kept && r.tidy.kept.length) bits.push(`자리에 같은 이름이 있어 옮기지 않음 ${r.tidy.kept.length}개`);
+    if (r.legacyEgw) bits.push(`옛 egwbooks 폴더의 책 ${r.legacyEgw}권 — 지금도 읽습니다(그대로 두기로 고르셨거나 옮기지 못함)`);
     if (r.hymnCleared) bits.push("이 기기에 없는 찬미가 음원 목록을 비움");
     if (r.praiseParts) bits.push(`모으다 끊긴 임시 파일 ${r.praiseParts}개 치움`);
     if (r.attach) bits.push(r.attach.noAccess ? "옛 첨부 폴더(문서/항상예수께로)는 「모든 파일 접근」이 없어 못 옮김"
@@ -527,6 +569,7 @@ const TojesusUI = (() => {
       if (la.length) notes.push(`어느 구역인지 알 수 없는 음원 ${la.length}개 — 읽지 않았습니다:\n` + la.slice(0, 5).map(x => "· " + x).join("\n") +
         "\n\n찬양이면 praise/, 설교·오디오북이면 audiosermon/, 성경 오디오면 audiobible/ 에 넣고 재등록하세요.");
       if (r.stray.length) notes.push(`읽지 않은 파일 ${r.stray.length}개(자료·음원·압축이 아님):\n` + r.stray.slice(0, 5).map(x => "· " + x).join("\n"));
+      if (r.tidy && r.tidy.failed && r.tidy.failed.length) notes.push(`제자리로 옮기지 못한 파일 ${r.tidy.failed.length}개(지금 자리에서 그대로 읽습니다):\n` + r.tidy.failed.slice(0, 5).map(x => "· " + x).join("\n"));
       if (r.cut) notes.push("파일이 너무 많아 앞부분만 훑었습니다.");
       if (notes.length) alert(notes.join("\n\n"));
       await askDropDb(r);

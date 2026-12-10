@@ -63,6 +63,9 @@ function createStore(file) {
 
 // tojesus 를 찾아볼 자리 — 홈 · 다운로드 · 문서 · 바탕화면 · 구글 드라이브(맥) · OneDrive·드라이브 문자(윈도우)
 function candidates() {
+  // 실물 시험(--e2e)은 시험용 tojesus 의 바로 위 폴더만 본다 — 시험 폴더가 비었다고 재등록이 다시 찾을 때
+  //   대표의 진짜 ~/tojesus 를 잡아 파일을 건드리면 안 된다(2026-12-10 A1 시험에서 실제로 일어나 되돌림)
+  if (E2E) return process.env.DESKTOP_E2E_TJ ? [path.dirname(path.resolve(process.env.DESKTOP_E2E_TJ))] : [];
   const home = os.homedir();
   const out = [home, "Downloads", "Documents", "Desktop"].map(d => (d === home ? d : path.join(home, d)));
   if (process.platform === "win32") {
@@ -99,7 +102,7 @@ function wireIpc() {
     "openRead", "readNext", "closeRead", "addFileLinks", "removeFileLink", "listFileLinks",
     "addFolderLink", "removeFolderLink", "listFolderLinks",
     "praiseWriteBegin", "praiseWriteChunk", "praiseWriteEnd", "praiseWriteAbort",
-    "pickZip", "zipList", "zipExtract", "cancelExtract", "deleteDoc", "praiseCopy", "attachMigrate", "praiseDropPart"];
+    "pickZip", "zipList", "zipExtract", "cancelExtract", "deleteDoc", "praiseCopy", "attachMigrate", "praiseDropPart", "moveFile"];
   // 둘째 인자 = 부른 화면 — 그 화면이 바뀌거나 닫히면 열어 둔 조각 읽기·쓰기를 닫는다(releaseOwner)
   for (const m of TJ_METHODS) ipcMain.handle("tj:" + m, (e, o) => tj[m](o || {}, e.sender.id));
   ipcMain.handle("tj:pick", async () => {
@@ -510,7 +513,7 @@ app.whenReady().then(() => {
   if (E2E) mainWin.webContents.once("did-finish-load", () => {
     // 설치본에는 test/ 가 없다 — 꺼지지 말고 까닭을 알리고 끝낸다(최종 검토 M-6)
     let run;
-    try { run = require("./test/e2e-" + ({ rereg: "rereg", backup: "backup", restorefile: "restorefile", window: "window", cmthl: "cmthl", engine: "engine", cmtref: "cmtref", device: "device" }[process.env.DESKTOP_E2E_CASE] || "listen") + ".js"); }
+    try { run = require("./test/e2e-" + ({ rereg: "rereg", backup: "backup", restorefile: "restorefile", window: "window", cmthl: "cmthl", engine: "engine", cmtref: "cmtref", device: "device", tidy: "tidy" }[process.env.DESKTOP_E2E_CASE] || "listen") + ".js"); }
     catch (e) { process.stdout.write(JSON.stringify({ ok: false, error: "이 판에는 실물 시험이 들어 있지 않습니다(개발 실행에서 돌리세요)" }) + "\n"); return app.exit(1); }
     run({ app, mainWin, engineWin, getEngine: () => engineWin, tj, dir: process.env.DESKTOP_E2E_TJ });
   });

@@ -449,8 +449,33 @@ function createTojesus({ store, candidates }) {
   }
   async function importStop() { importCancel = true; return {}; }
 
+  // ── 제자리로 옮기기(A1, v6.5.0) — 재등록이 묻고 부른다. 옮기기만 하고 이름은 그대로, 날짜도 그대로(다시 들이지 않게)
+  //   { from, to }: tojesus 안 경로 → { ok } · { ok:false, why: "exists"(자리에 이미 있음 — 덮어쓰지 않는다) | "missing" | 까닭 }
+  async function moveFile(o = {}) {
+    let src = inside(o.from);
+    const dst = inside(o.to);
+    if (!isFile(src)) {                                  // 맥에서 옮긴 자모 분리(NFD) 이름
+      const real = await resolveNfc(need(), String(o.from).split("/"));
+      if (real && isFile(real)) src = real; else return { ok: false, why: "missing" };
+    }
+    if (fs.existsSync(dst)) return { ok: false, why: "exists" };
+    try {
+      await fsp.mkdir(path.dirname(dst), { recursive: true });
+      try { await fsp.rename(src, dst); }
+      catch (e) {
+        if (e.code !== "EXDEV") throw e;                 // 다른 디스크면 복사 뒤 지우기(날짜는 옮겨 붙인다)
+        const st = await fsp.stat(src);
+        await fsp.copyFile(src, dst, fs.constants.COPYFILE_EXCL);
+        await fsp.utimes(dst, st.atime, st.mtime);
+        await fsp.unlink(src);
+      }
+      return { ok: true };
+    } catch (e) { return { ok: false, why: (e && e.message) || String(e) }; }
+  }
+
   const notHere = () => reject(NOT_HERE);
   return {
+    moveFile,
     importWalk, importFiles, importCopy, importStop,
     dir, link, releaseOwner,
     status, findDefault, forget, scan, ensureDirs,

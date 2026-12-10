@@ -112,3 +112,31 @@ test("모든 파일 접근은 늘 허락", async () => {
   assert.deepEqual(await T.allFilesStatus(), { granted: true });
   assert.deepEqual(await T.requestAllFiles(), { granted: true });
 });
+
+// A1 — 제자리로 옮기기(v6.5.0): 옮기기만 하고 이름·날짜 그대로, 자리에 이미 있으면 두기
+test("moveFile 은 하위 폴더를 만들어 옮기고 날짜를 지킨다", async () => {
+  await T.findDefault({});
+  const from = path.join(TJ(), "egwbooks", "ko_DA.wdb");
+  fs.mkdirSync(path.dirname(from), { recursive: true }); fs.writeFileSync(from, Buffer.alloc(500, 1));
+  const when = new Date("2026-11-01T00:00:00Z"); fs.utimesSync(from, when, when);
+  const r = await T.moveFile({ from: "egwbooks/ko_DA.wdb", to: "ebooks/egw/KR/ko_DA.wdb" });
+  assert.equal(r.ok, true);
+  const to = path.join(TJ(), "ebooks", "egw", "KR", "ko_DA.wdb");
+  assert.equal(fs.existsSync(from), false); assert.equal(fs.statSync(to).size, 500);
+  assert.equal(fs.statSync(to).mtime.getTime(), when.getTime());
+});
+test("moveFile 은 자리에 이미 있으면 옮기지 않는다(덮어쓰지 않음)", async () => {
+  await T.findDefault({});
+  fs.mkdirSync(path.join(TJ(), "bethlehem"), { recursive: true });
+  fs.writeFileSync(path.join(TJ(), "개역한글.bdb"), "새것"); fs.writeFileSync(path.join(TJ(), "bethlehem", "개역한글.bdb"), "있던것");
+  const r = await T.moveFile({ from: "개역한글.bdb", to: "bethlehem/개역한글.bdb" });
+  assert.equal(r.ok, false); assert.equal(r.why, "exists");
+  assert.equal(fs.readFileSync(path.join(TJ(), "bethlehem", "개역한글.bdb"), "utf8"), "있던것");
+  assert.equal(fs.existsSync(path.join(TJ(), "개역한글.bdb")), true);
+});
+test("moveFile 은 tojesus 밖 경로를 거절한다", async () => {
+  await T.findDefault({});
+  await assert.rejects(T.moveFile({ from: "../x.bdb", to: "bethlehem/x.bdb" }));
+  const r = await T.moveFile({ from: "없음.bdb", to: "bethlehem/없음.bdb" });
+  assert.equal(r.ok, false); assert.equal(r.why, "missing");
+});
