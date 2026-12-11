@@ -865,7 +865,7 @@
   <button class="chip" id="chip-ver" onclick="openVersionPanel()" title="번역본 선택"><span class="ver-t" id="ver-text">개역개정</span></button>
   <button class="icon-chip chip-ko no-mini" id="chip-org" onclick="toggleOrgMode()" title="원어(본문창에 인라인)" style="display:none">원</button>
   <button class="icon-chip chip-ko no-mini" id="chip-cmt" onclick="openCommentary()" title="주석" style="display:none">주</button>
-  <button class="icon-chip chip-ko no-mini" id="chip-egw" onclick="openEgwShelf()" title="참고도서 (예언의신·참고도서)" style="display:none">참</button>
+  <button class="icon-chip chip-ko no-mini" id="chip-egw" onclick="openEgwShelf()" title="책장 (화잇저서·참고도서)" style="display:none">참</button>
   <button class="icon-chip listen-btn" id="chip-listen" onclick="listenHere()" title="이 장부터 듣기 (말씀듣기)">👂</button>
   <button class="icon-chip no-mini" id="chip-par" onclick="openParallelPanel()" title="역본대조">⇄</button>
   <a class="app-link no-mini" href="key.html" title="성경절 암송">✦</a>
@@ -1257,7 +1257,7 @@
       <span class="egw-modes" id="egw-modes" style="display:none">
         <button data-m="ko" onclick="egwSetMode('ko')">한</button
         ><button data-m="en" onclick="egwSetMode('en')">영</button
-        ><button data-m="duo" onclick="egwSetMode('duo')">한영</button>
+        ><button data-m="duo" onclick="egwSetMode('duo')">한영</button><!-- 그릴 때 이 책에 있는 말로 다시 채운다(v6.15.0) -->
       </span>
       <button class="sheet-x" onclick="closeEgw()">✕</button>
     </div>
@@ -1544,7 +1544,7 @@ function closeBdb(id) {
 }
 function _bdbPinned() {
   const g = state._egw, out = new Set([state.version, state.commentary, state.activeOrg, ...(state.inlineIds || []), ...(state.parallel ? (state.parVersions || []) : [])]);
-  if (g && g.ids) { out.add(g.ids.ko); out.add(g.ids.en); }
+  if (g && g.ids) Object.values(g.ids).forEach(id => id && out.add(id));
   return out;
 }
 function trimBdbs(keepId) {
@@ -2223,17 +2223,14 @@ async function fillSearchVersions() {
     let books = [], refs = []; try { books = await egwShelf(); refs = await listRefBooks(); } catch (e) {}
     if (!books.length && !refs.length) { sel.innerHTML = `<option value="">(넣어 둔 참고도서 없음)</option>`; return; }
     const T = _bookTitles();
-    const hasKo = books.some(b => b.ko), hasEn = books.some(b => b.en);
     let html = "";
-    // 묶음 제목으로 가른다 — 예전의 「白」 표시 대신(v5.46.0 대표 요청)
+    // 묶음 제목으로 가른다 — 예전의 「白」 표시 대신(v5.46.0 대표 요청). 말마다 전체 · 책마다 말별(v6.15.0)
     if (books.length) {
-      html += `<optgroup label="✒️ 예언의신">`;
-      if (hasKo) html += `<option value="all:ko">예언의신 전체 (한글 ${books.filter(b => b.ko).length}권)</option>`;
-      if (hasEn) html += `<option value="all:en">예언의신 전체 (영문 ${books.filter(b => b.en).length}권)</option>`;
-      books.forEach(b => {
-        if (b.ko) html += `<option value="${escapeHtml(b.ko)}">${escapeHtml(bookLabelById(b.ko, T))} (한글)</option>`;
-        if (b.en) html += `<option value="${escapeHtml(b.en)}">${escapeHtml(bookLabelById(b.en, T))} (영문)</option>`;
-      });
+      html += `<optgroup label="✒️ 화잇저서">`;
+      EGW_LANGS.forEach(l => { const n = books.filter(b => b[l]).length; if (n) html += `<option value="all:${l}">화잇저서 전체 (${EGW_LANG_NAME[l]} ${n}권)</option>`; });
+      books.forEach(b => EGW_LANGS.forEach(l => {
+        if (b[l]) html += `<option value="${escapeHtml(b[l])}">${escapeHtml(bookLabelById(b[l], T).replace(/ \([^)]*\)$/, ""))} (${EGW_LANG_NAME[l]})</option>`;
+      }));
       html += `</optgroup>`;
     }
     if (refs.length) {
@@ -2404,17 +2401,15 @@ function jumpFromSearch(bookIdx, chapter, verse) { closeSearch(); applyGoto(book
 let _egwSearchPick = null;   // 🔍 로 열 때 고를 대상(지금 책)
 function egwSearchLabel(v) {
   const s = String(v || "");
-  if (s === "all:ko") return "예언의신 전체 (한글)";
-  if (s === "all:en") return "예언의신 전체 (영문)";
   if (s === "all:ref") return "참고도서 전체";
+  if (s.startsWith("all:")) return `화잇저서 전체 (${EGW_LANG_NAME[s.slice(4)] || s.slice(4)})`;
   if (s.startsWith("ref:")) return bookLabelById(s);
-  const ko = s.startsWith("egw:ko_");
-  return EgwLink.codeLabel(s.replace(/^egw:(ko_)?/, "")) + (ko ? " (한글)" : " (영문)");
+  return EgwLink.codeLabel(egwCodeOf(s)) + ` (${EGW_LANG_NAME[egwLangOf(s)]})`;
 }
 // 화잇 저서 화면의 🔍 — 지금 보는 책(보는 말)을 고른 채로 검색을 연다. 책 목록에서는 전체
 async function egwOpenSearch() {
   const g = state._egw;
-  _egwSearchPick = g ? ((g.mode === "en" ? g.ids.en : (g.ids.ko || g.ids.en)) || "all:ko") : "all:ko";
+  _egwSearchPick = g ? (egwPrimary(g) || "all:ko") : "all:ko";
   openSearch("egw");
 }
 const EGW_SEARCH_MAX = 300;
@@ -2457,7 +2452,7 @@ async function runEgwSearch(term) {
         }
       } finally {
         // 원래 열려 있지 않던 책은 닫는다 — 지금 보는 책은 그대로
-        const keep = wasOpen || (state._egw && (state._egw.ids.ko === id || state._egw.ids.en === id));
+        const keep = wasOpen || (state._egw && Object.values(state._egw.ids).includes(id));
         if (!keep) closeBdb(id);
       }
     }
@@ -3157,9 +3152,36 @@ async function renderCommentary() {
 //   ① 앱 안 한글 ko_*.wdb  ② 앱 안 영문 *.wdb  ③ 바깥 EGW Writings(한글→영문)
 // 인덱스가 말하는 쪽수는 언제나 영문판 기준이라, 한글본도 같은 쪽수로 찾는다.
 // ═══════════════════════════════════════════
-const LS_EGW_MODE = "bible-reader-egw-mode";   // 한 · 영 · 한영 가운데 무엇으로 열까
-function egwMode() { try { const v = localStorage.getItem(LS_EGW_MODE); return (v === "en" || v === "duo") ? v : "ko"; } catch (e) { return "ko"; } }
+// ── 언어별 대조(v6.15.0 대표 요청 — 한영에서 여러 말로) ──────────────────────────
+//   책 이름 머리로 말을 가린다: ko_ 한글 · (머리 없음) 영문 · in_ 인니어 · zh_ 중국어 · ja_ 일본어
+//   (tojesus/e_books/<KR·EN·ID·CN·JP>/ 에 넣으면 재등록이 이 머리를 붙인다 — dataset-import.js bookFileName)
+//   mode: 한 말("ko"·"en"·…) 또는 "duo"(두 말 나란히 — g.pair = [앞 말, 뒤 말]). 새 말은 아래 네 표에 한 줄씩 더하면 된다
+const EGW_LANGS = ["ko", "en", "in", "zh", "ja"];
+const EGW_LANG_SHORT = { ko: "한", en: "영", in: "인", zh: "중", ja: "일" };
+const EGW_LANG_NAME = { ko: "한글", en: "영문", in: "인니어", zh: "중국어", ja: "일본어" };
+const EGW_LANG_HEAD = { ko: "ko_", en: "", in: "in_", zh: "zh_", ja: "ja_" };
+const EGW_HEAD_RE = /^(ko|in|zh|ja)_/;
+function egwLangOf(name) { const m = String(name || "").replace(/^egw:/, "").match(EGW_HEAD_RE); return m ? m[1] : "en"; }
+function egwCodeOf(name) { return String(name || "").replace(/^egw:/, "").replace(EGW_HEAD_RE, ""); }
+const LS_EGW_MODE = "bible-reader-egw-mode";   // 한 말(ko·en·…) 또는 대조(duo) 가운데 무엇으로 열까
+const LS_EGW_PAIR = "bible-reader-egw-pair";   // 대조할 두 말 — "ko,en"
+function egwMode() { try { const v = localStorage.getItem(LS_EGW_MODE); return (v === "duo" || EGW_LANGS.includes(v)) ? v : "ko"; } catch (e) { return "ko"; } }
 function saveEgwMode(v) { try { localStorage.setItem(LS_EGW_MODE, v); } catch (e) {} }
+function egwPairPref() { try { const p = String(localStorage.getItem(LS_EGW_PAIR) || "ko,en").split(","); return p.length === 2 && p.every(l => EGW_LANGS.includes(l)) ? p : ["ko", "en"]; } catch (e) { return ["ko", "en"]; } }
+function saveEgwPair(p) { try { localStorage.setItem(LS_EGW_PAIR, p.join(",")); } catch (e) {} }
+/** 이 책에 있는 말들(정한 차례대로) */
+function egwHas(ids) { return EGW_LANGS.filter(l => ids && ids[l]); }
+/** 이 책으로 대조할 수 있는 두 말 짝 — 한글이 있으면 한글을 앞에 */
+function egwPairs(ids) { const h = egwHas(ids), out = []; for (let i = 0; i < h.length; i++) for (let j = i + 1; j < h.length; j++) out.push([h[i], h[j]]); return out; }
+/** 바라는 짝이 되면 그것, 안 되면 바라는 앞 말이 든 짝, 그것도 없으면 첫 짝(없으면 null) */
+function egwFitPair(ids, want) {
+  const w = want || egwPairPref(), all = egwPairs(ids);
+  if (ids && ids[w[0]] && ids[w[1]] && w[0] !== w[1]) return w;
+  return all.find(p => p.includes(w[0])) || all[0] || null;
+}
+const egwPairLabel = (p) => p ? p.map(l => EGW_LANG_SHORT[l]).join("") : "";
+/** 지금 화면의 앞(본문) 책 id */
+function egwPrimary(g) { return g.mode === "duo" ? g.ids[g.pair[0]] : (g.ids[g.mode] || g.ids[egwHas(g.ids)[0]]); }
 // 저장된 이름("ko_DA")을 사람이 읽을 이름으로
 function egwBookLabel(name) { return bookLabelById("egw:" + name); }
 // ── 책 이름표(v5.46.0) — 예언의신은 「DA 시대의 소망」, 참고도서는 제목만(약자가 없는 책이 많다) ──
@@ -3209,9 +3231,9 @@ async function listRefBooks() {
 async function bookState(id, page, lang) {
   const s = String(id || "");
   if (s.startsWith("ref:")) return { code: BdbStore.nameOf(s), ids: { ko: s, en: null }, mode: "ko", ref: true, page, endPage: page };
-  const code = s.replace(/^egw:/, "").replace(/^ko_/, "");
+  const code = egwCodeOf(s);
   const ids = await egwIds(code);
-  return { code, ids, mode: egwFitMode(ids, lang), page, endPage: page };
+  return { code, ids, mode: egwFitMode(ids, lang), pair: egwFitPair(ids), page, endPage: page };
 }
 // 이 주석이 EGW 인덱스인가 — 인용줄을 눌러 열 대상을 여기서만 가린다
 function isEgwIndexName(name) { const n = _nfc(name || ""); return n.includes("EGW") || n.includes("인덱스"); }
@@ -3243,15 +3265,15 @@ function showSearchTab(src, on) {
 }
 
 // ── 서가: 넣어 둔 책 고르기 ────────────────────────────────────────────
-// 같은 코드의 한글·영문을 한 줄로 묶는다 → [{ code, ko, en }]
+// 같은 코드의 여러 말을 한 줄로 묶는다 → [{ code, ko, en, in, zh, ja }](v6.15.0 — 예전에는 한글·영문만이라
+//   인니어·중국어·일본어 책이 영문 칸에 따로 섰다)
 async function egwShelf() {
   const have = await listEgwBooks();
   const by = {};
   have.forEach(w => {
-    const ko = w.name.startsWith("ko_");
-    const code = w.name.replace(/^ko_/, "");
-    by[code] = by[code] || { code, ko: null, en: null };
-    by[code][ko ? "ko" : "en"] = w.id;
+    const code = egwCodeOf(w.name), lang = egwLangOf(w.name);
+    by[code] = by[code] || Object.assign({ code }, ...EGW_LANGS.map(l => ({ [l]: null })));
+    by[code][lang] = w.id;
   });
   return Object.values(by).sort((a, b) => EgwLink.codeLabel(a.code).localeCompare(EgwLink.codeLabel(b.code)));
 }
@@ -3260,7 +3282,7 @@ async function openEgwShelf() {
   const refs = await listRefBooks();
   if (!books.length && !refs.length) { showToast("참고도서를 먼저 넣으세요 — tojesus/e_books 에 넣고 첫화면 ⚙ › 파일관리 › 🔄 재등록"); return; }
   // 제목을 모르는 책은 한 번 읽어 적어 두고 다시 그린다(5.46.0 전에 들인 책)
-  const allIds = [...books.flatMap(b => [b.ko, b.en].filter(Boolean)), ...refs.map(r => r.id)];
+  const allIds = [...books.flatMap(b => EGW_LANGS.map(l => b[l]).filter(Boolean)), ...refs.map(r => r.id)];
   if (allIds.some(id => !_bookTitles()[id])) fillBookTitles(allIds).then(any => { if (any && !state._egw && $("#egw-overlay").classList.contains("show")) openEgwShelf(); });
   state._egw = null;
   $("#egw-overlay").classList.add("show");
@@ -3269,50 +3291,53 @@ async function openEgwShelf() {
   $("#egw-toc").style.display = "none";
   $("#egw-hl").style.display = "none";      // 목록에는 칠할 글이 없다
   $("#egw-modes").style.display = "none";
-  $("#egw-title").textContent = "참고도서";
+  $("#egw-title").textContent = "책장";
   $("#egw-ctx").textContent = `넣어 둔 책 ${books.length + refs.length}권`;
   $(".egw-nav").style.display = "none";
   const T = _bookTitles();
-  // 두 묶음 — 예언의신(한·영 짝)과 참고도서. 빈 묶음은 보이지 않는다(대표 결정 12-06)
+  // 두 묶음 — 화잇저서(말별 짝)와 참고도서. 빈 묶음은 보이지 않는다(대표 결정 12-06)
+  // 말 자리 — 서가에 있는 말만 칸을 둔다(한·영만 있으면 예전처럼 [한영])
+  const shelfLangs = EGW_LANGS.filter(l => books.some(b => b[l]));
   const egwHtml = books.map(b => {
-    // 한/영 자리를 늘 같은 칸에 두고, 없는 쪽은 비워 둔다 — [한영] [한 ] [ 영].
+    // 말 자리를 늘 같은 칸에 두고, 없는 쪽은 비워 둔다 — [한영] [한 ] [ 영].
     // 낱말을 바꿔 채우면(한영·한글·영문) 글자 수는 같아도 어느 자리가 비었는지
     // 눈에 안 들어온다. 자리를 비워야 세로로 훑어 내려갈 수 있다(제작자 요청).
-    const mark = `[<i class="${b.ko ? "on" : "off"}">한</i><i class="${b.en ? "on" : "off"}">영</i>]`;
+    const mark = `[${shelfLangs.map(l => `<i class="${b[l] ? "on" : "off"}">${EGW_LANG_SHORT[l]}</i>`).join("")}]`;
+    const first = EGW_LANGS.map(l => b[l]).find(Boolean);
     return `<div class="egw-toc-row" onclick="openEgwBook('${escapeHtml(b.code)}')">
-      <span class="egw-toc-name">${escapeHtml(bookLabelById(b.ko || b.en, T))}</span>
+      <span class="egw-toc-name">${escapeHtml(bookLabelById(first, T).replace(/ \([^)]*\)$/, ""))}</span>
       <span class="egw-toc-page egw-mark">${mark}</span></div>`;
   }).join("");
   const refHtml = refs.map(r => ({ r, t: bookLabelById(r.id, T) })).sort((a, b) => a.t.localeCompare(b.t, "ko"))
     .map(({ r, t }) => `<div class="egw-toc-row" onclick="openRefBook('${escapeHtml(r.id).replace(/'/g, "\\'")}')">
       <span class="egw-toc-name">${escapeHtml(t)}</span></div>`).join("");
   $("#egw-body").innerHTML =
-    (egwHtml ? `<div class="egw-shelf-head">✒️ 예언의신 <small>${books.length}권</small></div>${egwHtml}` : "") +
+    (egwHtml ? `<div class="egw-shelf-head">✒️ 화잇저서 <small>${books.length}권</small></div>${egwHtml}` : "") +
     (refHtml ? `<div class="egw-shelf-head">📚 참고도서 <small>${refs.length}권</small></div>${refHtml}` : "");
   $("#egw-body").scrollTop = 0;
 }
 
-// 코드 하나에 대해 앱 안에 있는 것 → { ko, en }
+// 코드 하나에 대해 앱 안에 있는 것 → { ko, en, in, zh, ja }
 async function egwIds(code) {
   const have = new Set((await listEgwBooks()).map(x => x.id));
-  return { ko: have.has("egw:ko_" + code) ? "egw:ko_" + code : null,
-           en: have.has("egw:" + code) ? "egw:" + code : null };
+  const out = {};
+  EGW_LANGS.forEach(l => { const id = "egw:" + EGW_LANG_HEAD[l] + code; out[l] = have.has(id) ? id : null; });
+  return out;
 }
 // 지금 모드로 실제로 읽을 수 있는 모드를 고른다 — 없는 말을 고르지 않는다
 function egwFitMode(ids, want) {
-  if (want === "duo" && ids.ko && ids.en) return "duo";
-  if (want === "en" && ids.en) return "en";
-  if (want === "ko" && ids.ko) return "ko";
-  return ids.ko ? "ko" : "en";
+  if (want === "duo" && egwFitPair(ids)) return "duo";
+  if (want !== "duo" && ids[want]) return want;
+  return egwHas(ids)[0] || "ko";
 }
 // 참조 하나를 연다 — 앱 안에 있으면 앱 안에서, 없으면 바깥으로
 async function openEgwRef(code, page, endPage) {
   const ids = await egwIds(code);
   // 원판 쪽이 아닌 책은 인덱스가 말하는 쪽과 자리가 다르다 → 앱 안에서 찾지 않는다
-  for (const k of ["ko", "en"]) {
+  for (const k of EGW_LANGS) {
     if (ids[k] && (await egwPageKind(ids[k])) !== "page") ids[k] = null;
   }
-  if (!ids.ko && !ids.en) {
+  if (!egwHas(ids).length) {
     const meta = Object.values(EgwLink.BOOKS).find(v => v[0] === code);
     const lang = (meta && meta[1]) ? "ko" : "en";        // 한글본이 없는 책은 영문 사이트로
     showToast(`${EgwLink.codeLabel(code)} ${page} — 앱에 본문이 없어 EGW Writings로 갑니다`);
@@ -3326,7 +3351,7 @@ async function openEgwRef(code, page, endPage) {
   // 그래서 조금 넘치면 내려앉히고, 크게 넘치면 바깥으로 보낸다.
   const OVER = 5;
   try {
-    const pick = (egwFitMode(ids, egwMode()) === "en") ? ids.en : (ids.ko || ids.en);
+    const pick = egwPrimary({ ids, mode: egwFitMode(ids, egwMode()), pair: egwFitPair(ids) });
     const max = (await (await openBdb(pick)).exec("SELECT MAX(page) FROM Egw"))[0].values[0][0];
     if (page > max + OVER) {
       const meta = Object.values(EgwLink.BOOKS).find(v => v[0] === code);
@@ -3335,7 +3360,7 @@ async function openEgwRef(code, page, endPage) {
       return;
     }
   } catch (e) {}
-  state._egw = { code, ids, mode: egwFitMode(ids, egwMode()), page, endPage: endPage || page };
+  state._egw = { code, ids, mode: egwFitMode(ids, egwMode()), pair: egwFitPair(ids), page, endPage: endPage || page };
   $("#egw-overlay").classList.add("show");
   await renderEgwPage();
 }
@@ -3343,12 +3368,12 @@ function closeEgw() { $("#egw-overlay").classList.remove("show"); }
 // 책 목록에서 바로 펴기 — 인덱스를 거치지 않고 그 책 첫 쪽부터
 async function openEgwBook(code) {
   const ids = await egwIds(code);
-  const mode = egwFitMode(ids, egwMode());
-  const id = (mode === "en") ? ids.en : (ids.ko || ids.en);
+  const mode = egwFitMode(ids, egwMode()), pair = egwFitPair(ids);
+  const id = egwPrimary({ ids, mode, pair });
   let first = 1;
   try { first = (await (await openBdb(id)).exec("SELECT MIN(page) FROM Egw"))[0].values[0][0] || 1; }
   catch (e) { showToast("본문을 불러오지 못했습니다"); return; }
-  state._egw = { code, ids, mode, page: first, endPage: first, fromShelf: true };
+  state._egw = { code, ids, mode, pair, page: first, endPage: first, fromShelf: true };
   $("#egw-overlay").classList.add("show");
   await renderEgwPage();
 }
@@ -3361,10 +3386,20 @@ async function openRefBook(id) {
   $("#egw-overlay").classList.add("show");
   await renderEgwPage();
 }
+// 말 단추 — 한 말로 읽기. 「대조」 단추 — 두 말 나란히, 대조 중에 다시 누르면 다음 짝으로(말이 셋 넘을 때)
 async function egwSetMode(m) {
   const g = state._egw; if (!g) return;
-  const fit = egwFitMode(g.ids, m);
-  if (fit !== m) { showToast(m === "duo" ? "이 책은 한 말만 있어 대역이 안 됩니다" : "이 책에는 그 말이 없습니다"); return; }
+  if (m === "duo") {
+    const all = egwPairs(g.ids);
+    if (!all.length) { showToast("이 책은 한 말만 있어 대조가 안 됩니다"); return; }
+    let next = egwFitPair(g.ids);
+    if (g.mode === "duo" && all.length > 1) {
+      const i = all.findIndex(p => p[0] === g.pair[0] && p[1] === g.pair[1]);
+      next = all[(i + 1) % all.length];
+      showToast(`${next.map(l => EGW_LANG_NAME[l]).join(" · ")} 대조`);
+    }
+    g.pair = next; saveEgwPair(next);
+  } else if (!g.ids[m]) { showToast("이 책에는 그 말이 없습니다"); return; }
   g.mode = m; saveEgwMode(m); g.page = g.shown || g.page;
   await renderEgwPage();
 }
@@ -3564,11 +3599,11 @@ async function renderEgwPage() {
   const body = $("#egw-body");
   body.innerHTML = `<div class="reader-msg" style="font-size:13px">불러오는 중…</div>`;
   const label = g.ref ? bookShortName(g.ids.ko) : EgwLink.codeLabel(g.code);
-  $("#egw-title").textContent = label + (g.mode === "en" ? " (영문)" : g.mode === "duo" ? " (한영)" : "");
+  $("#egw-title").textContent = label + (g.ref ? "" : g.mode === "duo" ? ` (${egwPairLabel(g.pair)})` : g.mode !== "ko" ? ` (${EGW_LANG_NAME[g.mode] || g.mode})` : "");
   { const lb = $("#egw-listen"); if (lb) lb.hidden = !!g.ref; }   // 참고도서에는 화잇 오디오가 없다
   try {
     // 대역은 두 파일이 **같은 영문 쪽번호**를 쓰기에 그냥 같은 쪽을 나란히 놓으면 된다.
-    const primary = (g.mode === "en") ? g.ids.en : g.ids.ko;
+    const primary = egwPrimary(g);
     const A = await egwFetch(primary, g.page);
     if (!A) { body.innerHTML = `<div class="reader-msg" style="font-size:13px">${g.page}쪽을 찾지 못했습니다.</div>`; return; }
     g.shown = A.got; g.min = A.min; g.max = A.max;
@@ -3582,14 +3617,15 @@ async function renderEgwPage() {
     const head = chapTitle && firstPara.trim() !== chapTitle.trim() ? `<div class="egw-chap">${escapeHtml(chapTitle)}</div>` : "";
     let html;
     if (g.mode === "duo") {
-      const B = await egwFetch(g.ids.en, A.got);
+      const second = g.ids[g.pair[1]];
+      const B = await egwFetch(second, A.got);
       const ka = egwParas(A.ptext, A.chapter), ea = egwParas(B ? B.ptext : "", B ? B.chapter : "");
       const n = Math.max(ka.length, ea.length);
       const rows = [];
       for (let i = 0; i < n; i++) {
-        // 한글칸·영문칸은 서로 다른 파일이므로 칠한 자리도 각자 따로 남는다
-        rows.push(`<div class="egw-duo">${_egwBlock("div", "d-ko", ka[i], g.ids.ko, A.got, i)}` +
-                  `${_egwBlock("div", "d-en", ea[i], g.ids.en, A.got, i)}</div>`);
+        // 앞칸·뒤칸은 서로 다른 파일이므로 칠한 자리도 각자 따로 남는다(앞칸 d-ko · 뒤칸 d-en 은 자리 이름)
+        rows.push(`<div class="egw-duo">${_egwBlock("div", "d-ko", ka[i], primary, A.got, i)}` +
+                  `${_egwBlock("div", "d-en", ea[i], second, A.got, i)}</div>`);
       }
       html = rows.join("");
     } else {
@@ -3615,8 +3651,12 @@ async function renderEgwPage() {
     // 두 말이 다 있을 때만 고르는 줄을 보인다 — 없는 것을 권하지 않는다
     // 대역일 때만 창을 화면 가득 — 좁은 시트 안에서 둘로 갈리면 못 읽는다
     $("#egw-overlay").classList.toggle("egw-wide", g.mode === "duo");
-    const modes = $("#egw-modes");
-    modes.style.display = (g.ids.ko && g.ids.en) ? "" : "none";
+    // 말 단추는 이 책에 있는 말만 — 한·영만 있으면 예전처럼 [한|영|한영](v6.15.0)
+    const modes = $("#egw-modes"), has = g.ref ? [] : egwHas(g.ids);
+    const pair = egwFitPair(g.ids, g.pair);
+    modes.innerHTML = has.map(l => `<button data-m="${l}" onclick="egwSetMode('${l}')">${EGW_LANG_SHORT[l]}</button>`).join("") +
+      (pair ? `<button data-m="duo" onclick="egwSetMode('duo')" title="두 말 나란히 — 다시 누르면 다른 짝">${egwPairLabel(g.mode === "duo" ? g.pair : pair)}</button>` : "");
+    modes.style.display = has.length >= 2 ? "" : "none";
     modes.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.m === g.mode));
     $("#egw-toc").style.display = (await egwChapters(await openBdb(primary), primary)).length ? "" : "none";
   } catch (e) {
@@ -3659,7 +3699,7 @@ function egwToggleToc() { const g = state._egw; if (!g) return; g.toc = !g.toc; 
 async function renderEgwToc() {
   const g = state._egw; if (!g) return;
   const body = $("#egw-body");
-  const pid = (g.mode === "en") ? g.ids.en : g.ids.ko;
+  const pid = egwPrimary(g);
   const db = await openBdb(pid);
   const list = await egwChapters(db, pid);
   $("#egw-toc").textContent = "본문";
@@ -3712,7 +3752,7 @@ async function egwGoChapter(page) {
 // 앞뒤 쪽으로. 비어 있는 쪽을 건너뛰도록 실제로 있는 이웃 쪽을 물어본다.
 async function egwStep(d) {
   const g = state._egw; if (!g) return;
-  const db = await openBdb((g.mode === "en") ? g.ids.en : g.ids.ko);
+  const db = await openBdb(egwPrimary(g));
   const q = d > 0
     ? `SELECT MIN(page) FROM Egw WHERE page > ${g.shown | 0}`
     : `SELECT MAX(page) FROM Egw WHERE page < ${g.shown | 0}`;
@@ -5939,7 +5979,7 @@ let _egwDrag = null, _egwSuppressClick = false;
 function clearEgwHlOnPage() {
   const g = state._egw; if (!g) return;
   const pg = g.shown;
-  const ids = (g.mode === "duo") ? [g.ids.ko, g.ids.en] : [g.mode === "en" ? g.ids.en : g.ids.ko];
+  const ids = (g.mode === "duo") ? g.pair.map(l => g.ids[l]) : [egwPrimary(g)];
   const label = EgwLink.codeLabel(g.code);
   if (!confirm(`«${label}» ${pg}쪽에 칠한 형광펜을 모두 지울까요?`)) return;
   ids.forEach(id => { if (id && _egwHl[id]) { delete _egwHl[id][pg]; if (!Object.keys(_egwHl[id]).length) delete _egwHl[id]; } });
@@ -6509,7 +6549,7 @@ async function _loadEgwHlEntries() {
       }
     }
     const g = state._egw;
-    const keep = wasOpen || (g && (g.ids.ko === eid || g.ids.en === eid));
+    const keep = wasOpen || (g && Object.values(g.ids).includes(eid));
     if (!keep) closeBdb(eid);
   }
   out.sort((a, b) => a.label.localeCompare(b.label) || a.pg - b.pg || a.para - b.para);

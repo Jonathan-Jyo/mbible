@@ -274,7 +274,7 @@
   };
   async function listenEgwBook() {
     const g = state._egw;
-    const pid = (g.mode === "en") ? g.ids.en : (g.ids.ko || g.ids.en);
+    const pid = egwPrimary(g);                       // 지금 보는(대조면 앞) 말의 책 — reader.html(v6.15.0)
     let chapters = [];
     try { chapters = await egwChapters(await openBdb(pid), pid); } catch (e) { /* 장 구분이 없는 책 */ }
     if (!chapters.length) { showToast("이 책에는 장 구분이 없어 장을 찾을 수 없습니다"); return; }
@@ -282,9 +282,11 @@
     showToast("화잇 오디오를 찾는 중…");
     const files = await scan("a_books");
     if (!files) return;
-    // 지금 보는 말을 먼저 — 한글로 읽으면 KR, 영문이면 EN. 없으면 다른 말
+    // 지금 보는 말을 먼저 — 한글로 읽으면 KR, 영문이면 EN, 인니어 ID · 중국어 CN · 일본어 JP. 없으면 다른 말
+    const DIR_OF = { ko: "KR", en: "EN", in: "ID", zh: "CN", ja: "JP" };
     const langs = [...new Set(files.map(p => p.split("/")[1]))];
-    const prefer = g.mode === "en" ? ["EN", "KR"] : ["KR", "EN"];
+    const now = egwLangOf(pid);
+    const prefer = [DIR_OF[now], ...(now === "en" ? ["KR"] : ["EN", "KR"])].filter((x, i, a) => x && a.indexOf(x) === i);
     const order = [...prefer.map(l => langs.find(x => x.toUpperCase() === l)).filter(Boolean),
                    ...langs.filter(x => !prefer.includes(x.toUpperCase()))];
     const label = EgwLink.codeLabel(g.code);
