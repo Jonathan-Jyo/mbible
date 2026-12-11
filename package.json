@@ -35,6 +35,7 @@
     "test:koalias": "node --test scripts/ko-alias.test.mjs",
     "test:conv": "node --test scripts/conv-ver.test.mjs",
     "test:split": "node --test scripts/org-split.test.mjs",
-    "test:a2": "node --test scripts/zip-entry.test.mjs scripts/bdb-trim.test.mjs scripts/bible-db-split.test.mjs scripts/sql-lazy.test.mjs"
+    "test:a2": "node --test scripts/zip-entry.test.mjs scripts/bdb-trim.test.mjs scripts/bible-db-split.test.mjs scripts/sql-lazy.test.mjs",
+    "test:areas": "node --test scripts/tj-areas.test.mjs"
   }
 }

@@ -524,8 +524,9 @@
   .persist-note.ok { background: rgba(91,155,213,0.10); border: 1px solid rgba(91,155,213,0.4); color: var(--blue); }
   .persist-note.warn { background: rgba(201,168,76,0.10); border: 1px solid rgba(201,168,76,0.45); color: var(--gold); }
   .persist-note b { font-weight: 700; }
-  /* 👂 그 장 듣기 — tojesus 가 연결된 앱에서만 보인다(js/reader-listen.js 가 body.can-listen 을 붙인다) */
-  body:not(.can-listen) .listen-btn { display: none !important; }
+  /* 👂 그 장 듣기 — 오디오가 있을 때만 보인다(js/reader-listen.js 가 붙인다, v6.14.0 성경·오디오북 따로) */
+  body:not(.can-listen) .listen-btn:not(#egw-listen) { display: none !important; }
+  body:not(.can-listen-egw) #egw-listen { display: none !important; }
   .ch-listen {
     margin-left: 10px; vertical-align: middle; background: rgba(169,155,232,0.12); color: #8f7fe0;
     border: 1px solid rgba(169,155,232,0.5); border-radius: 999px; padding: 3px 11px;
@@ -1066,8 +1067,8 @@
     <div class="goto-toprow">
       <div class="seg" id="search-source">
         <button data-s="bible" class="on" onclick="setSearchSource('bible')">성경</button>
-        <button data-s="cmt" onclick="setSearchSource('cmt')">주석</button>
-        <button data-s="egw" onclick="setSearchSource('egw')">참고</button>
+        <button data-s="cmt" onclick="setSearchSource('cmt')" style="display:none">주석</button>
+        <button data-s="egw" onclick="setSearchSource('egw')" style="display:none">참고</button>
       </div>
       <select class="goto-select" id="search-version" style="flex:1"></select>
     </div>
@@ -1250,7 +1251,7 @@
         <button type="button" onclick="adjFont(2)" aria-label="글자 크게">가+</button>
       </span>
       <button class="egw-nav-btn" id="egw-hl" onclick="toggleHlPalette()" title="형광펜">🖍</button>
-      <button class="egw-nav-btn listen-btn" id="egw-listen" onclick="listenEgw()" title="이 장 듣기 (tojesus 화잇 오디오)">👂</button>
+      <button class="egw-nav-btn listen-btn" id="egw-listen" onclick="listenEgw()" title="이 장 듣기 (tojesus 오디오북 a_books)">👂</button>
       <button class="egw-nav-btn" id="egw-search" onclick="egwOpenSearch()" title="화잇 저서 검색">🔍</button>
       <button class="egw-nav-btn" id="egw-toc" onclick="egwToggleToc()">목차</button>
       <span class="egw-modes" id="egw-modes" style="display:none">
@@ -1361,6 +1362,7 @@
 <script src="js/card-composer.js?v=4"></script>
 <script src="js/praise-store.js?v=14"></script>
 <script src="js/play-relay.js?v=1"></script>
+<script src="js/tj-areas.js?v=1"></script>
 <script src="js/tj-audio.js?v=7"></script>
 <script src="js/play-engine.js?v=9"></script>
 <script src="js/reader-listen.js?v=8"></script>
@@ -2418,7 +2420,7 @@ async function egwOpenSearch() {
 const EGW_SEARCH_MAX = 300;
 async function runEgwSearch(term) {
   const pick = $("#search-version").value;
-  if (!pick) { showToast("참고도서를 먼저 넣으세요 — tojesus/ebooks 에 넣고 재등록"); return; }
+  if (!pick) { showToast("참고도서를 먼저 넣으세요 — tojesus/e_books 에 넣고 재등록"); return; }
   const terms = term.split(/\s+/).filter(Boolean);
   const lower = terms.map(t => t.toLowerCase());
   const single = terms.length === 1;
@@ -2697,7 +2699,7 @@ async function renderDbManage() {
   }).join("");
   html += `<div class="ver-section">📚 참고도서 (.rdb · .epub · .pdf) — 이름을 누르면 펴집니다 · 삭제
     <span style="font-weight:400;color:var(--dim);font-size:var(--fs-hint)">epub·PDF 는 앱 안에서 글자만 담은 참고도서로 바뀝니다(그림·표 빠짐). 스캔한 PDF(기계로 읽은 글자층이 덧붙은 것도)는 전용 리더기로 — 원본은 tojesus 안 그 자리에 그대로 두세요</span></div>`;
-  if (!refs.length) html += `<div style="padding:10px 16px;color:var(--dim);font-size:13px">넣어 둔 참고도서가 없습니다. tojesus 에 epub·rdb 를 넣고(ebooks/ref 폴더면 더 좋습니다) 재등록하세요.</div>`;
+  if (!refs.length) html += `<div style="padding:10px 16px;color:var(--dim);font-size:13px">넣어 둔 참고도서가 없습니다. tojesus 에 epub·rdb 를 넣고(e_books 폴더면 더 좋습니다) 재등록하세요.</div>`;
   else html += refs.map(r => {
     const jid = r.id.replace(/'/g, "\\'");
     return `<div class="ver-item">
@@ -2829,6 +2831,7 @@ async function updateCmtChip() {
   const cmts = await listCommentaries();
   // 역본대조 중에는 주석 칩을 숨김(대조 화면에선 주석을 쓰지 않음)
   $("#chip-cmt").style.display = (cmts.length && !state.parallel) ? "" : "none";
+  showSearchTab("cmt", cmts.length > 0);   // 검색 창 「주석」 탭도 주석이 있을 때만(v6.14.0 대표 원칙)
   if (cmts.length && !cmts.some(c => c.id === state.commentary)) { state.commentary = cmts[0].id; saveCmt(); }
   if (!cmts.length && state.commentary) { state.commentary = null; saveCmt(); }
 }
@@ -3229,6 +3232,14 @@ async function updateEgwChip() {
   const chip = $("#chip-egw"); if (!chip) return;
   let n = 0; try { n = (await listEgwBooks()).length + (await listRefBooks()).length; } catch (e) {}
   chip.style.display = (n && !state.parallel) ? "" : "none";
+  showSearchTab("egw", n > 0);             // 검색 창 「참고」 탭도 책이 있을 때만(v6.14.0)
+}
+// 검색 창의 자료별 탭 — 자료가 없으면 숨긴다. 숨긴 탭을 보고 있었으면 「성경」으로 돌린다
+function showSearchTab(src, on) {
+  const btn = document.querySelector(`#search-source button[data-s="${src}"]`);
+  if (!btn) return;
+  btn.style.display = on ? "" : "none";
+  if (!on && typeof _searchSource !== "undefined" && _searchSource === src) setSearchSource("bible");
 }
 
 // ── 서가: 넣어 둔 책 고르기 ────────────────────────────────────────────
@@ -3247,7 +3258,7 @@ async function egwShelf() {
 async function openEgwShelf() {
   const books = await egwShelf();
   const refs = await listRefBooks();
-  if (!books.length && !refs.length) { showToast("참고도서를 먼저 넣으세요 — tojesus/ebooks 에 넣고 첫화면 ⚙ › 파일관리 › 🔄 재등록"); return; }
+  if (!books.length && !refs.length) { showToast("참고도서를 먼저 넣으세요 — tojesus/e_books 에 넣고 첫화면 ⚙ › 파일관리 › 🔄 재등록"); return; }
   // 제목을 모르는 책은 한 번 읽어 적어 두고 다시 그린다(5.46.0 전에 들인 책)
   const allIds = [...books.flatMap(b => [b.ko, b.en].filter(Boolean)), ...refs.map(r => r.id)];
   if (allIds.some(id => !_bookTitles()[id])) fillBookTitles(allIds).then(any => { if (any && !state._egw && $("#egw-overlay").classList.contains("show")) openEgwShelf(); });

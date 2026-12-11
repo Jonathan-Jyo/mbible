@@ -8,7 +8,7 @@ import vm from "node:vm";
 const ctx = { window: {}, console, TextDecoder, TextEncoder };
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(new URL("../js/broken-name.js", import.meta.url), "utf8"), ctx);
-vm.runInContext(fs.readFileSync(new URL("../js/dataset-import.js", import.meta.url), "utf8") + ";window.DatasetImport = DatasetImport;", ctx);
+vm.runInContext(fs.readFileSync(new URL("../js/tj-areas.js", import.meta.url), "utf8") + "\n" + fs.readFileSync(new URL("../js/dataset-import.js", import.meta.url), "utf8") + ";window.DatasetImport = DatasetImport;", ctx);
 const D = ctx.window.DatasetImport;
 const mojibake = (s, enc) => Buffer.from(s, "utf8").toString(enc);   // 깨진 모양 만들기
 const cp437 = (s) => { const t = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■ ";

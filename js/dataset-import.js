@@ -485,21 +485,24 @@ const DatasetImport = (() => {
   // 폴더 이름은 형제 앱 「함께 예수께로」와 같은 약속이다(Gospel_Harmony/EGW/tojesus-데이터셋-설계.md 덧붙임 4).
   //   take — "db" 앱 안으로 복사 · "hymn" 찬미가 음원 폴더로 연결 · "praise" 매일찬양에 복사 ·
   //          "audio" 자리만 기억(재생 화면은 아직 없다) · "inbox" 받은 압축
+  // 구역 이름은 js/tj-areas.js 한 곳에서 정한다(v6.14.0 대표 결정 — a_bible · e_books · a_books · a_sermon · mr_hymnal).
+  //   옛 이름(audiobible · ebooks · egwbooks · audioegw · audiosermon · sdahymnal)은 읽기만 하고 새로 만들지 않는다
+  const TA = (typeof TjAreas !== "undefined" && TjAreas) || (typeof require === "function" ? require("./tj-areas.js") : null);
   const AREAS = [
-    { key: "bethlehem",   ico: "📖", label: "성경(베들레헴)",  take: "db",     note: "역본·주석·원어·사전·찬미가 가사·악보" },
-    { key: "audiobible",  ico: "🎧", label: "성경 오디오",     take: "audio",  note: "<역본>/01_창세기/001.mp3" },
-    { key: "ebooks",      ico: "📚", label: "예언의신·참고도서", take: "db",   note: "egw/<언어>/책.wdb (KR·EN·ID·CN·JP) · ref/책.rdb·.epub·.pdf — epub·PDF 는 앱 안에서 글자만 담은 참고도서로 바뀝니다(그림·표 빠짐). 스캔한 PDF(기계로 읽은 글자층이 덧붙은 것도)는 전용 리더기로. 원본은 폴더에 그대로 두세요" },
-    // 옛 자리 — 읽기는 한다. 새로 만들지는 않는다(DIR_KEYS). ebooks/egw/<언어> 로 옮기기를 권한다(v5.46.0)
-    { key: "egwbooks",    ico: "✒️", label: "예언의신 책 (옛 자리)", take: "db", note: "ebooks/egw/KR·EN 으로 옮겨 주세요 — 지금도 읽습니다", legacy: true },
-    { key: "audioegw",    ico: "🎙", label: "예언의신 오디오", take: "audio",  note: "<언어>/<책>/001.mp3 — KR·EN·CN·JP·ID" },
-    { key: "sdahymnal",   ico: "🎹", label: "찬미가 반주·찬양", take: "hymn",   note: "<출처>/반주/001.mp3 · 찬양/001.mp3 · 주소록 .json" },
+    { key: "bethlehem",   ico: "📖", label: "성경(베들레헴)",  take: "db",     note: "역본·주석·원어·사전·찬미가 가사·악보 · 화잇저서 인덱스(.cdb)" },
+    { key: "a_bible",     ico: "🎧", label: "오디오 성경",     take: "audio",  note: "<역본·언어>/01_창세기/001.mp3" },
+    { key: "e_books",     ico: "📚", label: "화잇저서·참고도서", take: "db",   note: "<언어>/책.wdb (KR·EN·CN·JP·ID) 는 화잇저서(대조읽기) · 바로 아래 책.epub·.pdf·.rdb 는 참고도서 — epub·PDF 는 앱 안에서 글자만 담은 참고도서로 바뀝니다(그림·표 빠짐). 스캔한 PDF(기계로 읽은 글자층이 덧붙은 것도)는 전용 리더기로. 원본은 폴더에 그대로 두세요" },
+    { key: "a_books",     ico: "🎙", label: "오디오북",        take: "audio",  note: "<언어>/<책>/001.mp3 — KR·EN·CN·JP·ID 칸은 화잇저서와 이어짐 · 그 밖의 오디오북도 됨" },
+    { key: "a_sermon",    ico: "📻", label: "오디오 설교",     take: "audio",  note: "<설교자>/… · <묶음>/001.mp3" },
+    { key: "mr_hymnal",   ico: "🎹", label: "반주용 찬미가",    take: "hymn",   note: "<출처>/반주/001.mp3 · 찬양/001.mp3 · 주소록 .json — 찬송가 반주로 바꿔 넣어도 됨" },
     { key: "praise",      ico: "🎵", label: "찬양 앨범",       take: "praise", note: "<앨범>/곡 — 앨범 이름이 분류·태그가 된다" },
-    { key: "audiosermon", ico: "📻", label: "설교·오디오북",   take: "audio",  note: "<설교자>/… · <책이름>/001.mp3" },
     { key: "attach",      ico: "📎", label: "기록 첨부",       take: "attach", note: "일기·나눔에 붙인 사진·파일의 사본 — ⚙ 「📁 폴더로 복사」가 쓴다(v5.33.0)" },
     { key: "_inbox",      ico: "📥", label: "받은 압축",       take: "inbox",  note: "여기 넣은 압축은 재등록 때 풀지 묻는다" }
   ];
   const AREA_KEYS = AREAS.map(a => a.key);
-  const DIR_KEYS = AREAS.filter(a => !a.legacy).map(a => a.key);   // 재등록이 만들어 두는 구역 폴더
+  const DIR_KEYS = AREA_KEYS.slice();                               // 재등록이 만들어 두는 구역 폴더 — 새 이름만
+  const LEGACY_KEYS = Object.keys(TA.LEGACY);                        // 옛 이름 — 읽기는 한다
+  const areaOf = (top) => TA.areaOf(top);                           // 맨 위 폴더 이름 → 구역(옛 이름도 새 이름으로)
   const EGW_LANGS = ["KR", "EN", "CN", "JP", "ID"];
   // 언어 폴더 약자 → 언어(말씀듣기 오디오와 같은 약속, v5.46.0 대표 지시 KR·EN·ID·CN·JP)
   const BOOK_LANG = { KR: "ko", EN: "en", ID: "in", CN: "zh", JP: "ja" };
@@ -522,16 +525,27 @@ const DatasetImport = (() => {
   }
 
   // tojesus 안 경로 → 앱 안에 들일 파일 이름(v5.46.0). 화잇은 언어 폴더에서 언어를 읽어 이름 앞에 붙인다 —
-  //   ebooks/egw/KR/DA.wdb → ko_DA.wdb · ebooks/egw/EN/DA.wdb → DA.wdb · 옛 egwbooks/ko_DA.wdb → 그대로.
+  //   e_books/KR/DA.wdb → ko_DA.wdb · e_books/EN/DA.wdb → DA.wdb(v6.14.0 새 자리)
+  //   옛 자리 ebooks/egw/KR/DA.wdb → ko_DA.wdb · 옛 egwbooks/ko_DA.wdb → 그대로.
   //   그래서 예전에 들인 화잇 책·형광펜의 이름(egw:ko_DA)이 그대로 이어진다.
-  //   참고도서(ref)는 대역이 없어 언어를 이름에 붙이지 않는다(대표 결정 12-06). 그 밖의 구역은 파일 이름 그대로
+  //   참고도서는 대역이 없어 언어를 이름에 붙이지 않는다(대표 결정 12-06). 그 밖의 구역은 파일 이름 그대로
   function bookFileName(path) {
     const segs = fixName(path).split("/").filter(Boolean);
     const leaf = segs[segs.length - 1] || "";
-    if (segs.length < 3 || segs[0].toLowerCase() !== "ebooks" || segs[1].toLowerCase() !== "egw") return leaf;
-    const lang = segs.length >= 4 ? BOOK_LANG[segs[2].toUpperCase()] : null;
+    if (segs.length < 3 || areaOf(segs[0]) !== "e_books") return leaf;
+    let lang = null;
+    if (segs[1].toLowerCase() === "egw") lang = segs.length >= 4 ? BOOK_LANG[segs[2].toUpperCase()] : null;   // 옛 egw/<언어>/ — 무엇이든 붙였다
+    else if (/\.wdb$/i.test(leaf)) lang = BOOK_LANG[segs[1].toUpperCase()] || null;                         // 새 <언어>/ — 화잇(.wdb)만
     if (!lang) return leaf;
     return LANG_PREFIX[lang] + leaf.replace(LANG_HEAD, "");
+  }
+  // e_books 안의 자리를 새 약속으로 — egw/<언어>/… → <언어>/… · ref/… → 바로 아래 · 언어 칸은 대문자
+  function booksRest(rest) {
+    const r = rest.slice();
+    if (r.length >= 2 && r[0].toLowerCase() === "egw") r.shift();
+    else if (r.length >= 2 && r[0].toLowerCase() === "ref") r.shift();
+    if (r.length >= 2 && BOOK_LANG[r[0].toUpperCase()]) r[0] = r[0].toUpperCase();
+    return r;
   }
   // 압축 안 맨 위에 흔히 붙는 그릇 이름 — 행선지를 정할 때 떼어 낸다
   const WRAPPERS = new Set(["tojesus", "hymns", "hymn", "찬미가", "music"]);
@@ -548,14 +562,16 @@ const DatasetImport = (() => {
     if (!segs.length) return { skip: "junk" };
     const leaf = segs[segs.length - 1];
     // ① 맨 위가 구역 이름이면 그 자리 그대로(대소문자는 약속대로 고친다)
-    const top = segs[0].toLowerCase();
+    //    옛 이름(audiobible·ebooks·egwbooks…)으로 싼 압축도 새 이름 자리로(v6.14.0)
+    const top = areaOf(segs[0]);
     if (segs.length >= 2 && AREA_KEYS.includes(top)) {
-      if (top === "audioegw" && EGW_LANGS.includes(segs[1].toUpperCase())) segs[1] = segs[1].toUpperCase();
-      if (top === "ebooks" && segs.length >= 3) {
-        segs[1] = segs[1].toLowerCase();
-        if (segs.length >= 4 && BOOK_LANG[segs[2].toUpperCase()]) segs[2] = segs[2].toUpperCase();
+      let rest = segs.slice(1);
+      if (top === "a_books" && rest.length >= 2 && EGW_LANGS.includes(rest[0].toUpperCase())) rest[0] = rest[0].toUpperCase();
+      if (top === "e_books") {
+        rest = booksRest(rest);
+        if (rest.length === 1 && /\.wdb$/i.test(rest[0])) return placeEntry(rest[0]);   // 언어 칸 없이 둔 화잇 → 언어 칸으로
       }
-      return { dest: [top, ...segs.slice(1)].join("/"), area: top };
+      return { dest: [top, ...rest].join("/"), area: top };
     }
     // ② 파일 속(확장자)으로
     if (/\.(bdb|cdb|sdb|dct|hdb|cmp)$/i.test(leaf)) return { dest: "bethlehem/" + leaf, area: "bethlehem" };
@@ -563,17 +579,17 @@ const DatasetImport = (() => {
       const m = leaf.match(LANG_HEAD);
       const code = m ? { ko: "KR", in: "ID", zh: "CN", ja: "JP" }[m[1]] : "EN";
       // 파일 이름은 바꾸지 않는다 — 폴더에서 꺼내 봐도 한글책(ko_)인 줄 알게(v6.5.0 대표 결정). 앱 안 이름은 bookFileName 이 같게 만든다
-      return { dest: `ebooks/egw/${code}/${leaf}`, area: "ebooks" };
+      return { dest: `e_books/${code}/${leaf}`, area: "e_books" };
     }
-    if (/\.(rdb|epub|pdf)$/i.test(leaf)) return { dest: "ebooks/ref/" + leaf, area: "ebooks" };
-    if (/\.json$/i.test(leaf)) return { dest: "sdahymnal/" + leaf, area: "sdahymnal" };
+    if (/\.(rdb|epub|pdf)$/i.test(leaf)) return { dest: "e_books/" + leaf, area: "e_books" };     // 참고도서 — e_books 바로 아래
+    if (/\.json$/i.test(leaf)) return { dest: "mr_hymnal/" + leaf, area: "mr_hymnal" };
     if (/\.zip$/i.test(leaf)) return { dest: "_inbox/" + leaf, area: "_inbox" };
     if (!AUDIO_EXT.test(leaf)) return { skip: "other" };
     // ③ 찬미가 꼴 — 반주/·찬양/ 칸 안의 001.mp3. 그 위 칸이 그릇 이름이 아니면 출처로 남긴다
     const ri = segs.findIndex(x => x === "반주" || x === "찬양");
     if (ri >= 0 && /^\d{3}/.test(leaf)) {
       const src = ri >= 1 && !WRAPPERS.has(segs[ri - 1].toLowerCase()) ? segs[ri - 1] : "";
-      return { dest: ["sdahymnal", src, segs[ri], ...segs.slice(ri + 1)].filter(Boolean).join("/"), area: "sdahymnal" };
+      return { dest: ["mr_hymnal", src, segs[ri], ...segs.slice(ri + 1)].filter(Boolean).join("/"), area: "mr_hymnal" };
     }
     // ④ 그 밖의 음원 — 사람이 고른다. 맨 위 그릇 이름은 떼어 낸다
     const rest = segs.length > 1 && WRAPPERS.has(segs[0].toLowerCase()) ? segs.slice(1) : segs;
@@ -585,8 +601,9 @@ const DatasetImport = (() => {
   const brokenPath = (path) => (typeof BrokenName !== "undefined" ? BrokenName.brokenPath(path) : null);
 
   // 제자리로 옮길 파일(A1, v6.5.0 대표 요청) — 재등록이 「제자리로 옮길까요?」 묻고 옮긴다. 옮기기만 하고 이름은 그대로.
-  //   ① 옛 egwbooks/ 의 책(.wdb·.rdb·.epub·.pdf) → ebooks/egw/<언어>/ · ebooks/ref/
+  //   ① e_books 안에서 자리가 바뀐 책(v6.14.0) — egw/<언어>/ → <언어>/ · ref/ → 바로 아래 · 언어 칸 없이 둔 .wdb → <언어>/
   //   ② 구역 폴더 밖(맨 위·아무 폴더)의 자료 파일(성경·주석·사전·찬미가 자료·책) → 제자리
+  //   옛 이름 폴더(egwbooks 등)는 폴더째 이름을 바꾸는 단계(renamePlan)가 맡는다 — 여기서는 건드리지 않는다.
   //   음원(구역을 알 수 없다)·압축(풀기를 따로 묻는다)·안내 파일·이미 제자리인 것은 옮기지 않는다.
   //   files: 훑은 목록 [{ path, size }] · skip: 「그대로 두기」로 고른 경로 → [{ from, to }]
   function tidyPlan(files, skip) {
@@ -594,11 +611,15 @@ const DatasetImport = (() => {
     for (const f of files || []) {
       const path = String((f && f.path) || ""), segs = path.split("/"), leaf = segs[segs.length - 1] || "";
       if (!DB_EXT.test(leaf) || keep.has(path) || isJunk(leaf) || brokenPath(path)) continue;   // 깨진 이름은 옮기지 않는다(A3)
-      const top = segs.length >= 2 ? segs[0].toLowerCase() : "";
-      const legacy = top === "egwbooks";
-      if (!legacy && AREA_KEYS.includes(top)) continue;               // 이미 구역 폴더 안(대소문자는 상관없다)
-      const r = placeEntry(leaf);
-      if (!r || !r.dest || r.dest === path) continue;
+      const raw = segs.length >= 2 ? segs[0].toLowerCase() : "";
+      if (raw && TA.isLegacy(raw)) continue;                          // 옛 이름 폴더 — 폴더째 바꾸기가 맡는다
+      const top = raw ? areaOf(raw) : "";
+      let r;
+      if (top === "e_books") r = placeEntry(path);                    // ① 책 칸 안의 자리
+      else if (AREA_KEYS.includes(top)) continue;                     // 이미 구역 폴더 안(대소문자는 상관없다)
+      else r = placeEntry(leaf);                                      // ②
+      if (!r || !r.dest || r.dest.toLowerCase() === path.toLowerCase()) continue;
+      if (bookFileName(r.dest) !== bookFileName(path)) continue;      // 앱 안 이름(형광펜·기록의 열쇠)이 바뀌는 자리로는 옮기지 않는다(검토 M2)
       const key = r.dest.toLowerCase();
       if (seen.has(key)) continue;                                    // 같은 자리로 가는 둘째는 남긴다
       seen.add(key);
@@ -607,8 +628,21 @@ const DatasetImport = (() => {
     return out;
   }
 
+  // 옛 이름 폴더 → 새 이름(v6.14.0). 훑은 파일 목록에서 옛 이름 폴더 가운데 파일이 든 것을 고른다.
+  //   → [{ from: "audiobible", to: "a_bible", files: 367 }] — 재등록이 묻고 폴더째 바꾼다(안 되면 파일마다 옮긴다)
+  function renamePlan(files) {
+    const n = {};
+    for (const f of files || []) {
+      const segs = String((f && f.path) || "").split("/");
+      if (segs.length < 2 || !TA.isLegacy(segs[0])) continue;
+      n[segs[0]] = (n[segs[0]] || 0) + 1;
+    }
+    return Object.keys(n).sort((x, y) => (x.toLowerCase() === "ebooks" ? -1 : y.toLowerCase() === "ebooks" ? 1 : x < y ? -1 : 1))
+      .map(from => ({ from, to: areaOf(from), files: n[from] }));
+  }
+
   // 「어디인지 모르는 음원」을 사람이 고른 구역에 둘 때의 경로.
-  //   area: "praise" · "audiosermon" · "audiobible" · "audioegw/KR" … · "sdahymnal"
+  //   area: "praise" · "a_sermon" · "a_bible" · "a_books/KR" … · "mr_hymnal"
   //   압축 안에 폴더가 없던 곡은 압축 이름으로 한 칸을 만들어 묶는다
   function destForAsk(area, rel, zipBase) {
     const parts = String(rel).split("/").filter(Boolean);
@@ -657,7 +691,7 @@ const DatasetImport = (() => {
   return { isJunk, fixName, isZip, unzip, sniff, looksLikePack, addPack,
            storeDb, run, summarize, initSql, DB_EXT, AUDIO_EXT,
            canExtract, extractToFolder,
-           AREAS, AREA_KEYS, DIR_KEYS, EGW_LANGS, BOOK_LANG, placeEntry, tidyPlan, brokenName, brokenPath, destForAsk, isUpToDate, goneDatasets, forgetMtime,
+           AREAS, AREA_KEYS, DIR_KEYS, LEGACY_KEYS, areaOf, EGW_LANGS, BOOK_LANG, placeEntry, tidyPlan, renamePlan, brokenName, brokenPath, destForAsk, isUpToDate, goneDatasets, forgetMtime,
            bookFileName, loadTitles, saveTitle, forgetTitle, cleanBookTitle, looseKind, storePdf };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = DatasetImport;

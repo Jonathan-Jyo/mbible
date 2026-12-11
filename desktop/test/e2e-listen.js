@@ -38,7 +38,8 @@ module.exports = async function e2e({ app, mainWin, tj, dir }) {
     out.steps.otherScreen = { id: b.id, paused: b.paused, pos1: a.pos, pos2: b.pos };
     const ok4 = b.id === "tj:" + REL[1] && !b.paused && b.pos > a.pos;
 
-    const pos = await js(`JSON.parse(localStorage.getItem("bible-listen-pos") || "{}")[${JSON.stringify(REL[0])}] || null`);
+    // 들은 자리는 새 이름(a_bible) 경로로 적힌다(v6.14.0) — 옛 이름 audiobible 폴더로 들어도 같은 기록
+    const pos = await js(`JSON.parse(localStorage.getItem("bible-listen-pos") || "{}")[${JSON.stringify(REL[0].replace(/^audiobible\//, "a_bible/"))}] || null`);
     out.steps.done = pos;
     const ok5 = !!(pos && pos.done);
 

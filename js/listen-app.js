@@ -2,9 +2,10 @@
 // ─────────────────────────────────────────────────────────────────────
 // 👂 말씀듣기 — tojesus 폴더의 성경 오디오·예언의신 오디오·설교 (listen.html)
 //
-//   📖 성경    audiobible/<역본>/<01_창세기>/<001.mp3>   역본 › 책(구약·신약) › 장 칸
-//   🎙 예언의신 audioegw/<KR…>/<책>/<001_제목.mp3>     언어 › 책 › 장 줄
-//   📻 설교·책  audiosermon/<설교자·책>/…              묶음 › 파일 줄
+//   📖 성경    a_bible/<역본>/<01_창세기>/<001.mp3>    역본 › 책(구약·신약) › 장 칸
+//   🎙 오디오북 a_books/<KR…>/<책>/<001_제목.mp3>      언어 › 책 › 장 줄 (언어 칸이 아닌 오디오북 묶음도)
+//   📻 설교    a_sermon/<설교자·묶음>/…                묶음 › 파일 줄
+//   (옛 이름 audiobible·audioegw·audiosermon 폴더도 함께 읽는다 — js/tj-areas.js, v6.14.0)
 //
 //   ⚙ 설정    폴더 위치(자동 찾기·다른 폴더 고르기) · 기본 빠르기 · 건너뛰기 15/30초 · 들은 기록 지우기 · 백업
 //   (v5.29.0 — 여섯째 미니앱. 아래 메뉴줄 넷, 라벤더 한 색. 설계 docs/tojesus-자료폴더-설계.md 10항)
@@ -19,9 +20,9 @@
   const coll = new Intl.Collator("ko", { numeric: true, sensitivity: "base" });
   const plugin = () => (window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform() && Capacitor.Plugins && Capacitor.Plugins.TojesusFolder) || null;
   const TABS = {
-    bible:  { area: "audiobible",  label: "성경듣기",   ico: "📖" },
-    egw:    { area: "audioegw",    label: "예언의신듣기", ico: "🎙" },
-    sermon: { area: "audiosermon", label: "설교듣기", ico: "📻" },
+    bible:  { area: "a_bible",  label: "성경듣기",   ico: "📖" },      // 구역 이름은 js/tj-areas.js(v6.14.0) — 옛 이름 폴더도 함께 읽는다
+    egw:    { area: "a_books",  label: "오디오북",   ico: "🎙" },
+    sermon: { area: "a_sermon", label: "설교듣기",   ico: "📻" },
     set:    { area: "",            label: "설정",     ico: "⚙" }
   };
   const LANG = { KR: "한국어", EN: "English", CN: "中文", JP: "日本語", ID: "Bahasa Indonesia" };
@@ -67,10 +68,10 @@
   // ── 폴더 나무 ───────────────────────────────────────────────────────
   async function loadTree(area, force) {
     if (trees[area] && !force) return trees[area];
-    const r = await plugin().scan({ sub: area });
+    const files = await TjAreas.scanArea(plugin(), area);          // 새 이름 + 아직 안 바꾼 옛 이름 폴더
     const mk = () => ({ dirs: Object.create(null), files: [] });   // 폴더 이름이 constructor 여도 되게
     const root = mk();
-    for (const f of r.files || []) {
+    for (const f of files) {
       if (!A.AUDIO_EXT.test(f.path)) continue;
       const seg = f.path.split("/").slice(1);          // 구역 이름은 뗀다
       let n = root;
@@ -170,6 +171,9 @@
         <a href="index.html?set=file">첫화면 ⚙ 설정 › 파일관리 › 🔄 재등록</a>에서 먼저 연결해 주세요.</div>`;
       return;
     }
+    await markTabs();                                  // 오디오가 없는 칸은 숨긴다(v6.14.0 대표 원칙)
+    if (stale()) return;
+    if (tab === "set") return render();
     const area = TABS[tab].area;
     if (!trees[area]) body.innerHTML = `<div class="note">${esc(area)} 폴더를 읽는 중…</div>`;
     let root;
@@ -192,9 +196,28 @@
     bindBody(node);
   }
   function guideOf(area) {
-    return area === "audiobible" ? "예) audiobible/개역한글/01_창세기/001.mp3"
-      : area === "audioegw" ? "예) audioegw/KR/시대의소망/001.mp3 (KR·EN·CN·JP·ID)"
-      : "예) audiosermon/설교자이름/2026-10-18_제목.mp3";
+    return area === "a_bible" ? "예) a_bible/개역한글/01_창세기/001.mp3"
+      : area === "a_books" ? "예) a_books/KR/시대의소망/001.mp3 (KR·EN·CN·JP·ID) · a_books/책이름/001.mp3"
+      : "예) a_sermon/설교자이름/2026-10-18_제목.mp3";
+  }
+
+  // 자료가 없는 칸은 메뉴줄에서 숨긴다(v6.14.0 대표 원칙 — 「폴더에 없는 자료는 기능 단추를 보이지 않는다」).
+  //   지금 칸이 숨겨지면 오디오가 있는 첫 칸으로, 하나도 없으면 ⚙ 설정으로 간다
+  async function markTabs() {
+    const has = {}, cnt = TjAreas.audioCounts();     // 지난 재등록 요약 — 없을 때만 세 칸을 다 훑는다(검토 M3)
+    for (const k of ["bible", "egw", "sermon"]) {
+      if (cnt && !trees[TABS[k].area]) { has[k] = cnt[TABS[k].area] > 0; continue; }
+      try { has[k] = countFiles(await loadTree(TABS[k].area)) > 0; } catch (e) { has[k] = false; }
+    }
+    document.querySelectorAll("#tabs button").forEach(b => { if (b.dataset.tab in has) b.hidden = !has[b.dataset.tab]; });
+    if (tab in has && !has[tab]) {
+      tab = ["bible", "egw", "sermon"].find(k => has[k]) || "set";
+      path = [];
+      document.querySelectorAll("#tabs button").forEach(b => {
+        b.classList.toggle("on", b.dataset.tab === tab);
+        b.setAttribute("aria-current", b.dataset.tab === tab ? "page" : "false");
+      });
+    }
   }
 
   function renderNode(node) {
@@ -330,10 +353,10 @@
     }
   }
 
-  // 📖 언어별 기본 듣기 역본 — audiobible 의 역본 폴더를 언어별로 묶어 고르게 한다(v5.32.0)
+  // 📖 언어별 기본 듣기 역본 — a_bible 의 역본 폴더를 언어별로 묶어 고르게 한다(v5.32.0)
   async function fillBibleVer(P, stale) {
     let files = [];
-    try { files = ((await P.scan({ sub: "audiobible" })).files || []).map(f => f.path); }
+    try { files = (await TjAreas.scanArea(P, "a_bible")).map(f => f.path); }
     catch (e) { console.warn("[말씀듣기] 성경 오디오 폴더를 읽지 못했습니다", e); }
     if (stale()) return;
     const box = $("#set-biblever"); if (!box) return;
@@ -341,7 +364,7 @@
     const byLang = {};
     vers.forEach(v => { const l = TjAudio.folderLang(TjAudio.dropNum(v)); (byLang[l] = byLang[l] || []).push(v); });
     const langs = Object.keys(byLang);
-    if (!langs.length) { box.innerHTML = `<div class="desc">tojesus/audiobible 에 성경 오디오가 없습니다.</div>`; return; }
+    if (!langs.length) { box.innerHTML = `<div class="desc">tojesus/a_bible 에 성경 오디오가 없습니다.</div>`; return; }
     box.innerHTML = langs.map(l => {
       const list = byLang[l], cur = TjAudio.bibleVer(l);
       const head = `<div class="desc" style="margin:10px 0 4px"><b>${esc(TjAudio.LANG_NAME[l] || l)}</b></div>`;
@@ -475,8 +498,7 @@
       render();
     }));
     $("#refresh-btn").addEventListener("click", async () => {
-      const area = TABS[tab].area;
-      if (area) delete trees[area];
+      Object.keys(trees).forEach(k => delete trees[k]);  // 칸 숨김도 다시 보게 모두
       toast("폴더를 다시 읽습니다");
       await render();
     });

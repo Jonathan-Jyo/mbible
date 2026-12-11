@@ -7,7 +7,7 @@
 // 여기는 둘을 이어 흐름을 이끌고 첫화면 설정에 카드를 그린다.
 //
 //   재등록 — 연결 확인 → 빠진 구역 폴더 만들기 → 훑기 → 구역마다
-//            자료(bethlehem·egwbooks)는 앱 안으로(새것만) · 찬미가(sdahymnal)는 음원 폴더로 연결 ·
+//            자료(bethlehem·e_books)는 앱 안으로(새것만) · 찬미가(mr_hymnal)는 음원 폴더로 연결 ·
 //            찬양(praise)은 새 곡을 세어 매일찬양에서 담게 · 오디오는 세어 둔다 · _inbox 의 압축은 풀지 묻는다
 //   압축 넣기 — 목차만 읽어 행선지를 정해 보이고 → 안드로이드가 흘려 풀고 → 원본을 지울지 묻고 → 재등록
 // ─────────────────────────────────────────────────────────────────────
@@ -82,7 +82,7 @@ const Tojesus = (() => {
   // tojesus 안의 파일 하나를 조각으로 받아 File 로 — 자료를 앱 안으로 옮길 때
   // tojesus 안 파일의 주소 — 앱이 조각(Range)으로 읽어 준다(안드로이드 TojesusMedia · 맥 app:// · 말씀듣기와 같은 길)
   const tjUrl = (rel) => "/_tojesus_/" + String(rel).split("/").map(encodeURIComponent).join("/");
-  // name — 앱 안에 들일 이름(ebooks/egw/KR/DA.wdb → ko_DA.wdb, v5.46.0). 없으면 파일 이름 그대로
+  // name — 앱 안에 들일 이름(e_books/KR/DA.wdb → ko_DA.wdb, v6.14.0). 없으면 파일 이름 그대로
   async function readAsFile(rel, mtime, name) {
     const P = plugin();
     const o = await P.openRead({ rel });
@@ -128,7 +128,7 @@ const Tojesus = (() => {
     return JSON.stringify({
       tojesus: 1, by: "항상 예수께로 " + (V.name || ""), made: new Date().toISOString().slice(0, 10),
       areas: D().AREAS.map(a => ({ dir: a.key, what: a.label, how: a.note })),
-      rule: "Gospel_Harmony/EGW/tojesus-데이터셋-설계.md 덧붙임 4"
+      rule: "Gospel_Harmony/EGW/tojesus-데이터셋-설계.md 덧붙임 5"
     }, null, 2);
   }
 
@@ -184,7 +184,7 @@ const Tojesus = (() => {
 
   // ── 재등록 ─────────────────────────────────────────────────────────
   // ── 제자리로 옮기기(A1, v6.5.0 대표 요청) ─────────────────────────────
-  //   옛 egwbooks/ 의 책과 구역 폴더 밖 자료 파일을 한 번 묻고 제자리로 옮긴다. 옮기기만 하고 파일 이름은 그대로(대표 결정).
+  //   e_books 안 옛 칸(egw/·ref/)의 책과 구역 폴더 밖 자료 파일을 한 번 묻고 제자리로 옮긴다. 옮기기만 하고 파일 이름은 그대로(대표 결정).
   //   「그대로 두기」를 고르면 그 파일들은 다시 묻지 않는다 — 새로 생긴 파일만 묻는다(bible-tj-tidy-skip).
   //   자리에 같은 이름이 이미 있으면 덮어쓰지 않고 남긴다. 앱 안 이름은 그대로라 형광펜·기록이 이어진다(bookFileName)
   const TIDY_SKIP_KEY = "bible-tj-tidy-skip";
@@ -221,6 +221,63 @@ const Tojesus = (() => {
     return out;
   }
 
+  // ── 옛 이름 폴더 → 새 이름(v6.14.0 대표 결정) ─────────────────────────
+  //   audiobible → a_bible · ebooks·egwbooks → e_books · audioegw → a_books · audiosermon → a_sermon · sdahymnal → mr_hymnal.
+  //   한 번 묻고 폴더째 이름을 바꾼다(빠르다). 새 이름에 이미 파일이 있으면 파일마다 옮기고 옛 폴더는 비면 치운다.
+  //   「그대로 두기」를 고르면 다시 묻지 않는다 — 옛 이름도 계속 읽는다. 들은 자리·이어 듣기 기록도 새 이름으로 옮긴다
+  const RENAME_SKIP_KEY = "bible-tj-rename-skip";
+  async function renameAreas(P, sc, say) {
+    const out = { renamed: [], whole: [], moved: 0, kept: [], failed: [], declined: false };
+    if (!P.renameDir || !D().renamePlan) return out;
+    const plan = D().renamePlan(sc.files || []);
+    if (!plan.length) return out;
+    // 「그대로 두기」를 고른(또는 이 기기에서 바꿀 수 없던) 옛 폴더 묶음 — 같은 묶음이면 다시 묻지 않는다. 옛 폴더가 새로 생기면 묻는다
+    const sig = plan.map(x => x.from.toLowerCase()).sort().join(",");
+    const remember = () => { try { localStorage.setItem(RENAME_SKIP_KEY, sig); } catch (e) { /* 다음에 또 묻는다 */ } };
+    let skipped = "";
+    try { skipped = localStorage.getItem(RENAME_SKIP_KEY) || ""; } catch (e) { /* 묻는다 */ }
+    if (skipped && (skipped === "1" || sig.split(",").every(x => skipped.split(",").includes(x)))) { out.declined = true; return out; }
+    const lines = plan.map(x => `· ${x.from}/ → ${x.to}/  (파일 ${x.files}개)`).join("\n");
+    if (!confirm(`tojesus 폴더 이름이 새 약속으로 바뀌었습니다(v6.14.0):\n\n${lines}\n\n지금 바꿀까요? 파일은 그대로이고, 들은 자리·형광펜·기록도 이어집니다.\n\n[취소]를 누르면 옛 이름 그대로 두고 다시 묻지 않습니다(지금처럼 읽습니다).`)) {
+      remember();
+      out.declined = true;
+      return out;
+    }
+    for (const x of plan) {
+      say(`폴더 이름을 바꾸는 중… ${x.from} → ${x.to}`);
+      let r;
+      try { r = await P.renameDir({ from: x.from, to: x.to }); }
+      catch (e) {
+        out.failed.push(`${x.from} — ${(e && e.message) || e}`);
+        if (e && e.code === "READ_ONLY") { remember(); break; }       // 이 기기(안드로이드 10 이하 SD카드)에서는 바꿀 수 없다 — 다시 묻지 않는다
+        continue;
+      }
+      if (r && r.ok) { out.renamed.push(x); out.whole.push(x.from); continue; }
+      if (!(r && r.why === "exists")) { out.failed.push(`${x.from} — ${(r && r.why) || "바꾸지 못함"}`); continue; }
+      // 새 이름 폴더에 이미 파일이 있다 — 파일마다 옮긴다(같은 이름이 있으면 남긴다)
+      const files = (sc.files || []).filter(f => f.path.split("/")[0] === x.from);
+      const before = out.kept.length + out.failed.length;
+      let i = 0;
+      for (const f of files) {
+        i++; say(`${x.from} → ${x.to} 옮기는 중… ${i}/${files.length}`);
+        const to = x.to + f.path.slice(x.from.length);
+        try {
+          const m = await P.moveFile({ from: f.path, to });
+          if (m && m.ok) out.moved++;
+          else if (m && m.why === "exists") out.kept.push(f.path);
+          else if (!(m && m.why === "missing")) out.failed.push(`${f.path} — ${(m && m.why) || "옮기지 못함"}`);
+        } catch (e) { out.failed.push(`${f.path} — ${(e && e.message) || e}`); }
+      }
+      out.renamed.push(x);
+      if (out.kept.length + out.failed.length === before) out.whole.push(x.from);   // 모두 옮겨졌다 — 기록도 새 이름으로
+    }
+    // 파일 없이 남은 옛 이름 폴더(빈 칸만 있던 것 포함)는 치운다 — 파일이 든 것은 지우지 않는다
+    if (P.dropEmptyDir) for (const old of D().LEGACY_KEYS) await P.dropEmptyDir({ rel: old }).catch(() => {});
+    // 이어 듣기·재생 기록의 경로도 새 이름으로 — 다 옮겨진 폴더만(일부가 남은 폴더의 기록은 그대로, 검토 M5)
+    if (out.whole.length && typeof TjAreas !== "undefined") TjAreas.migrateSaved(null, null, out.whole);
+    return out;
+  }
+
   async function reregister(say) {
     say = say || (() => {});
     let st = await ensureLinked();
@@ -238,10 +295,15 @@ const Tojesus = (() => {
         if (st2.ok) { st = st2; sc = await P.scan(); }
       }
     }
+    const renamed = await renameAreas(P, sc, say);                      // 옛 이름 폴더 → 새 이름(v6.14.0) — 빈 새 폴더를 만들기 전에
+    if (renamed.renamed.length) sc = await P.scan();
     say("구역 폴더를 맞추는 중…");
-    await P.ensureDirs({ names: D().DIR_KEYS || D().AREA_KEYS, marker: marker() });   // 옛 egwbooks 는 새로 만들지 않는다(v5.46.0)
-    const tidy = await tidyUp(P, sc, say);                              // 옛 자리·구역 밖 자료 → 제자리(A1, v6.5.0)
-    if (tidy.moved) sc = await P.scan();                                // 옮긴 자리로 다시 훑는다
+    await P.ensureDirs({ names: D().DIR_KEYS || D().AREA_KEYS, marker: marker() });   // 새 이름만 만든다(옛 이름은 읽기만)
+    const tidy = await tidyUp(P, sc, say);                              // e_books 안 옛 칸·구역 밖 자료 → 제자리(A1, v6.5.0 · v6.14.0)
+    if (tidy.moved) {
+      if (P.dropEmptyDir) for (const d of ["e_books/egw", "e_books/ref"]) await P.dropEmptyDir({ rel: d }).catch(() => {});
+      sc = await P.scan();                                              // 옮긴 자리로 다시 훑는다
+    }
     const by = {};
     D().AREA_KEYS.forEach(k => { by[k] = []; });
     const stray = [];
@@ -253,22 +315,22 @@ const Tojesus = (() => {
       const bp = D().brokenPath ? D().brokenPath(f.path) : null;
       if (bp) { broken.set(bp, (broken.get(bp) || 0) + 1); continue; }
       const seg = f.path.split("/");
-      const area = pathKey(seg[0]);                // 「Bethlehem」「PRAISE」도 그 구역 — 대소문자를 가릴 까닭이 없다(v5.42.0)
+      const area = D().areaOf(seg[0]);             // 「Bethlehem」「PRAISE」도 그 구역(v5.42.0) · 옛 이름(audiobible…)은 새 구역으로(v6.14.0)
       if (seg.length >= 2 && by[area]) { by[area].push(f); continue; }
       const k = D().looseKind ? D().looseKind(f.path) : (/\.(md|txt|json)$/i.test(f.path) && seg.length === 1 ? null : "other");
       if (k && loose[k]) loose[k].push(f);
       else if (k) stray.push(f.path);              // 맨 위 안내(00_읽어주세요.md)·표지(tojesus.json)는 말하지 않는다
     }
-    const rep = { at: Date.now(), where: st.where, path: st.path, way: st.way, cut: !!sc.cut, stray, tidy,
+    const rep = { at: Date.now(), where: st.where, path: st.path, way: st.way, cut: !!sc.cut, stray, tidy, renamed,
       broken: [...broken].map(([path, n]) => ({ path, n })),
       db: { added: 0, same: 0, failed: [], gone: [], epubs: 0, pdfs: 0, scans: [] }, packs: 0, hymn: null, praise: {}, audio: {}, inbox: [], quota: false };
 
     // ① 자료 → 앱 안으로(새것만). 날짜로 먼저 견주어 같은 것은 읽지도 않는다
     // 소형폰 판(mini)은 이 단계를 건너뛴다 — 성경·찬미가 자료를 쓰지 않고, 들일 때 파일 전체를 읽는다(v4.34.0)
-    // 책(예언의신·참고도서)은 ebooks/ 와 옛 egwbooks/ 둘 다 읽는다. 앱 안 이름은 폴더에서 정한다(bookFileName, v5.46.0)
-    const dbFiles = (window.MINI_EDITION ? [] : [...(by.bethlehem || []), ...(by.ebooks || []), ...(by.egwbooks || []), ...loose.db].filter(f => D().DB_EXT.test(f.path)))
+    // 책(화잇저서·참고도서)은 e_books/ 와 옛 ebooks/·egwbooks/ 를 함께 읽는다(by.e_books 에 모인다). 앱 안 이름은 폴더에서 정한다(bookFileName)
+    const dbFiles = (window.MINI_EDITION ? [] : [...(by.bethlehem || []), ...(by.e_books || []), ...loose.db].filter(f => D().DB_EXT.test(f.path)))
       .map(f => Object.assign({}, f, { name: D().bookFileName ? D().bookFileName(f.path) : leafOf(f.path) }));
-    rep.legacyEgw = (by.egwbooks || []).filter(f => /\.wdb$/i.test(f.path)).length;
+    rep.legacyDirs = renamed.declined ? D().renamePlan(sc.files || []) : [];   // 그대로 두기로 고른 옛 이름 폴더
     rep.loose = { db: window.MINI_EDITION ? 0 : loose.db.length, audio: loose.audio.map(f => f.path) };
     let i = 0;
     for (const f of dbFiles) {
@@ -304,15 +366,21 @@ const Tojesus = (() => {
       } catch (e) { console.warn("[재등록] 사라진 자료를 고르지 못했습니다", e); }
     }
     // ② 찬미가 — 주소록은 앱 안으로, 음원은 폴더째 연결
-    for (const f of by.sdahymnal.filter(x => /\.json$/i.test(x.path))) {
+    for (const f of by.mr_hymnal.filter(x => /\.json$/i.test(x.path))) {
       try { const r = await D().addPack(await readAsFile(f.path, f.mtime)); if (r.ok) rep.packs++; } catch (e) { /* 주소록이 아닌 json */ }
     }
-    const hymnAudio = by.sdahymnal.filter(x => isAudio(x.path));
+    const hymnAudio = by.mr_hymnal.filter(x => isAudio(x.path));
+    // 음원이 든 실제 폴더(이름을 아직 안 바꿨으면 옛 sdahymnal) — 둘 다 있으면 곡이 많은 쪽(검토 M7)
+    const hymnDir = (() => {
+      const n = {};
+      hymnAudio.forEach(x => { const d = x.path.split("/")[0]; n[d] = (n[d] || 0) + 1; });
+      return Object.keys(n).sort((a, b) => n[b] - n[a])[0] || "mr_hymnal";
+    })();
     const T = tree();
     const had = T && T.saved ? await T.saved({}).catch(() => ({ ok: false })) : { ok: false };
     // 사람이 직접 고른 찬미가 폴더가 따로 있으면 묻고 바꾼다(SD카드의 7GB 폴더 등을 몰래 갈아치우지 않는다)
     const takeOver = hymnAudio.length && T && T.adopt && (!had.ok || had.tojesus ||
-      confirm(`찬미가 음원 폴더를 tojesus/sdahymnal 로 바꿀까요?\n\n지금은 「${had.name || "고른 폴더"}」를 쓰고 있습니다.\n[취소]를 누르면 지금 폴더를 그대로 씁니다.`));
+      confirm(`찬미가 음원 폴더를 tojesus/${hymnDir} 로 바꿀까요?\n\n지금은 「${had.name || "고른 폴더"}」를 쓰고 있습니다.\n[취소]를 누르면 지금 폴더를 그대로 씁니다.`));
     if (!hymnAudio.length && had.ok && had.tojesus && had.uri !== st.tree && T.forget) {
       await T.forget({}).catch(() => {});   // 예전 tojesus 자리의 찬미가 칸 — 연결을 옮겼으니 놓는다
     }
@@ -323,7 +391,7 @@ const Tojesus = (() => {
     if (takeOver) {
       say("찬미가 음원 폴더를 연결하는 중…");
       try {
-        await T.adopt({ slot: "hymn", uri: st.tree, root: st.root, sub: "sdahymnal" });
+        await T.adopt({ slot: "hymn", uri: st.tree, root: st.root, sub: hymnDir });
         if (typeof HymnFolder !== "undefined") {
           await HymnFolder.scan();
           rep.hymn = { mr: HymnFolder.count("mr"), song: HymnFolder.count("song"), files: hymnAudio.length };
@@ -360,7 +428,7 @@ const Tojesus = (() => {
       Object.assign(rep.praise, deadPraise(praiseAudio.length > 0));
     }
     // ④ 오디오 — 지금은 세어 두기만(재생 화면은 다음 단계)
-    for (const k of ["audiobible", "audioegw", "audiosermon"]) {
+    for (const k of ["a_bible", "a_books", "a_sermon"]) {
       const a = by[k].filter(x => isAudio(x.path));
       rep.audio[k] = { files: a.length, groups: [...new Set(a.map(x => x.path.split("/")[1]))].sort() };
     }
@@ -368,6 +436,7 @@ const Tojesus = (() => {
     rep.inbox = by._inbox.concat(loose.zip).filter(x => /\.zip$/i.test(x.path)).map(x => ({ rel: x.path, name: leafOf(x.path), size: x.size }));
     rep.counts = Object.fromEntries(D().AREA_KEYS.map(k => [k, by[k].length]));
     try { localStorage.setItem(SUMMARY_KEY, JSON.stringify(rep)); } catch (e) { /* 요약은 다시 만들 수 있다 */ }
+    try { window.dispatchEvent(new Event("tj-summary")); } catch (e) { /* 첫화면 👂 는 다음에 열 때 맞는다 */ }
     return rep;
   }
 
@@ -490,7 +559,7 @@ const TojesusUI = (() => {
       if (a.legacy && !(s && (s.counts || {})[a.key])) return "";
       if (!s) return row(a, "—");
       const c = (s.counts || {})[a.key] || 0;
-      if (a.key === "sdahymnal" && s.hymn) return row(a, s.hymn.files || c, s.hymn.mr != null ? `반주 ${s.hymn.mr}곡 · 찬양 ${s.hymn.song}곡 — 찬미가 음원 폴더로 연결됨` : "");
+      if (a.key === "mr_hymnal" && s.hymn) return row(a, s.hymn.files || c, s.hymn.mr != null ? `반주 ${s.hymn.mr}곡 · 찬양 ${s.hymn.song}곡 — 찬미가 음원 폴더로 연결됨` : "");
       if (a.key === "praise") {
         const p = s.praise || {};
         const gone = p.gone ? ` · 🚫 매일찬양 곡 ${p.gone}곡의 원본이 없습니다` : "";
@@ -498,7 +567,7 @@ const TojesusUI = (() => {
       }
       if (s.audio && s.audio[a.key]) {
         const au = s.audio[a.key];
-        const tabOf = { audiobible: "bible", audioegw: "egw", audiosermon: "sermon" }[a.key];
+        const tabOf = { a_bible: "bible", a_books: "egw", a_sermon: "sermon" }[a.key];
         return row(a, au.files, au.files ? esc(au.groups.slice(0, 6).join(" · ")) + (au.groups.length > 6 ? " …" : "") +
           ` · <a href="listen.html?tab=${tabOf}">👂 말씀듣기</a>` : "");
       }
@@ -539,7 +608,10 @@ const TojesusUI = (() => {
     if (r.broken && r.broken.length) bits.push(`⚠ 이름이 깨진 폴더 ${r.broken.length}곳 — 읽지 않음`);
     if (r.tidy && r.tidy.moved) bits.push(`제자리로 옮김 ${r.tidy.moved}개`);
     if (r.tidy && r.tidy.kept && r.tidy.kept.length) bits.push(`자리에 같은 이름이 있어 옮기지 않음 ${r.tidy.kept.length}개`);
-    if (r.legacyEgw) bits.push(`옛 egwbooks 폴더의 책 ${r.legacyEgw}권 — 지금도 읽습니다(그대로 두기로 고르셨거나 옮기지 못함)`);
+    if (r.renamed && r.renamed.renamed && r.renamed.renamed.length) bits.push(`폴더 이름을 새 약속으로 ${r.renamed.renamed.map(x => `${x.from}→${x.to}`).join(" · ")}`);
+    if (r.renamed && r.renamed.kept && r.renamed.kept.length) bits.push(`새 이름 폴더에 같은 이름이 있어 옛 폴더에 남긴 파일 ${r.renamed.kept.length}개`);
+    if (r.renamed && r.renamed.failed && r.renamed.failed.length) bits.push(`⚠ 이름을 바꾸지 못함 ${r.renamed.failed.length}건`);
+    if (r.legacyDirs && r.legacyDirs.length) bits.push(`옛 이름 폴더 ${r.legacyDirs.map(x => x.from).join("·")} — 지금도 읽습니다(그대로 두기로 고르심)`);
     if (r.hymnCleared) bits.push("이 기기에 없는 찬미가 음원 목록을 비움");
     if (r.praiseParts) bits.push(`모으다 끊긴 임시 파일 ${r.praiseParts}개 치움`);
     if (r.attach) bits.push(r.attach.noAccess ? "옛 첨부 폴더(문서/항상예수께로)는 「모든 파일 접근」이 없어 못 옮김"
@@ -572,7 +644,7 @@ const TojesusUI = (() => {
         "· 원본이 따로 필요하면 다른 곳에도 보관해 두세요.");
       const la = (r.loose && r.loose.audio) || [];
       if (la.length) notes.push(`어느 구역인지 알 수 없는 음원 ${la.length}개 — 읽지 않았습니다:\n` + la.slice(0, 5).map(x => "· " + x).join("\n") +
-        "\n\n찬양이면 praise/, 설교·오디오북이면 audiosermon/, 성경 오디오면 audiobible/ 에 넣고 재등록하세요.");
+        "\n\n찬양이면 praise/, 설교면 a_sermon/, 오디오북이면 a_books/, 성경 오디오면 a_bible/ 에 넣고 재등록하세요.");
       if (r.stray.length) notes.push(`읽지 않은 파일 ${r.stray.length}개(자료·음원·압축이 아님):\n` + r.stray.slice(0, 5).map(x => "· " + x).join("\n"));
       if (r.broken && r.broken.length) notes.push(`이름이 깨진 폴더·파일 ${r.broken.length}곳(안의 파일 ${r.broken.reduce((a, b) => a + b.n, 0)}개)은 읽지도 담지도 않았습니다:\n` +
         r.broken.slice(0, 5).map(x => `· ${x.path} (${x.n}개)`).join("\n") + (r.broken.length > 5 ? `\n… 외 ${r.broken.length - 5}곳` : "") +
@@ -686,10 +758,11 @@ const TojesusUI = (() => {
       const rows = A.filter(a => groups[a.key]).map(a => `<div class="tj-area"><span class="tj-ico">${a.ico}</span>
         <span class="tj-name">${esc(a.label)}<small>${esc(a.key)}/</small></span>
         <span class="tj-num">${groups[a.key].n}<small>${mb(groups[a.key].bytes)}</small></span></div>`).join("");
-      const opts = [["praise", "🎵 찬양 앨범 — praise/"], ["audiosermon", "📻 설교·오디오북 — audiosermon/"],
-        ["audiobible", "🎧 성경 오디오 — audiobible/"],
-        ...DatasetImport.EGW_LANGS.map(l => [`audioegw/${l}`, `🎙 예언의신 오디오 — audioegw/${l}/`]),
-        ["sdahymnal", "🎹 찬미가 — sdahymnal/"], ["", "풀지 않음"]];
+      const opts = [["praise", "🎵 찬양 앨범 — praise/"], ["a_sermon", "📻 오디오 설교 — a_sermon/"],
+        ["a_bible", "🎧 오디오 성경 — a_bible/"],
+        ...DatasetImport.EGW_LANGS.map(l => [`a_books/${l}`, `🎙 오디오북 ${l} — a_books/${l}/`]),
+        ["a_books", "🎙 오디오북(그 밖) — a_books/"],
+        ["mr_hymnal", "🎹 반주용 찬미가 — mr_hymnal/"], ["", "풀지 않음"]];
       const ask = info.asks.length ? `<div class="tj-ask">
           <b>어디에 둘지 모르는 음원 ${info.asks.length}개</b> ${mb(askBytes)}
           <div class="tj-asklist">${info.asks.slice(0, 4).map(a => esc(a.rel)).join("<br>")}${info.asks.length > 4 ? "<br>…" : ""}</div>

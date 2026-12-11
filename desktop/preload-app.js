@@ -16,7 +16,7 @@ const TJ = ["status", "findDefault", "forget", "scan", "ensureDirs", "allFilesSt
   "pickFolderLink", "addFolderLink", "removeFolderLink", "listFolderLinks",
   "importPick", "importCopy", "importStop",
   "praiseWriteBegin", "praiseWriteChunk", "praiseWriteEnd", "praiseWriteAbort",
-  "pickZip", "zipList", "zipExtract", "cancelExtract", "deleteDoc", "praiseCopy", "attachMigrate", "praiseDropPart", "moveFile"];
+  "pickZip", "zipList", "zipExtract", "cancelExtract", "deleteDoc", "praiseCopy", "attachMigrate", "praiseDropPart", "moveFile", "renameDir", "dropEmptyDir"];
 const HT = ["adopt", "saved", "forget", "list", "uri", "pick", "read", "openRead", "readNext", "closeRead"];
 
 const TojesusFolder = Object.fromEntries(TJ.map(m => [m, call("tj:" + m)]));
@@ -65,4 +65,6 @@ contextBridge.exposeInMainWorld("desktopMenu", {
 });
 
 // 작업 표시줄 진행 표시
+// 자료가 있는 기능만 메뉴에 보이게(v6.14.0) — { org, dict }
+contextBridge.exposeInMainWorld("desktopFeatures", (f) => ipcRenderer.send("app:features", { org: !!(f && f.org), dict: !!(f && f.dict) }));
 contextBridge.exposeInMainWorld("desktopProgress", (ratio) => ipcRenderer.send("app:progress", ratio));

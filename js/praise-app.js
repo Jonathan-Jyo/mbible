@@ -1934,6 +1934,15 @@
     // 성경읽기 하단 ♪ 는 praise.html#hymnal 로 건너온다 — 바로 찬미가를 편다
     // 소형폰 판(mini)에는 찬미가 칸이 없다 — 찬양 서재로(v4.34.0)
     setTab(location.hash === "#hymnal" ? (window.MINI_EDITION ? "lib" : "hymnal") : "today");
+    // 📖 찬미가 칸 — 찬미가 가사 자료(hym:)가 없으면 숨긴다(v6.14.0 대표 원칙 「폴더에 없는 자료는 기능 단추를 보이지 않는다」).
+    //   #hymnal 로 건너왔는데 자료가 없으면 찬양 서재로
+    if (typeof Hymnal !== "undefined" && Hymnal.hasAny) {
+      const hb = document.querySelector('.tabbar button[data-tab="hymnal"]');
+      Hymnal.hasAny().then(has => {
+        if (hb) hb.hidden = !has;
+        if (!has && location.hash === "#hymnal") setTab("lib");
+      }).catch(() => { /* 그대로 둔다 */ });
+    }
     // 알림 탭으로 열렸거나 ?autoplay=1 이면 곧바로 오늘 큐 재생
     { const ap = new URLSearchParams(location.search).get("autoplay");
       if (ap && ap.startsWith("ch:")) _autoplayChannel(ap.slice(3)); else if (ap) _autoplayToday();

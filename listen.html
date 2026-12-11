@@ -73,6 +73,7 @@
     }
     .tabbar button .ico { font-size: 20px; line-height: 1; }
     .tabbar button.on { color: var(--listen); font-weight: 800; }
+    .tabbar button[hidden] { display: none; }   /* 자료가 없는 칸(v6.14.0) */
     .tabbar button:focus-visible { outline: 2px solid var(--listen); outline-offset: 2px; border-radius: 10px; }
 
     /* ⚙ 설정 */
@@ -205,7 +206,7 @@
   </div>
   <nav class="tabbar" id="tabs" aria-label="말씀듣기 메뉴">
     <button data-tab="bible"><span class="ico">📖</span>성경듣기</button>
-    <button data-tab="egw"><span class="ico">🎙</span>예언의신듣기</button>
+    <button data-tab="egw"><span class="ico">🎙</span>오디오북</button>
     <button data-tab="sermon"><span class="ico">📻</span>설교듣기</button>
     <button data-tab="set"><span class="ico">⚙</span>설정</button>
   </nav>
@@ -214,6 +215,7 @@
   <script src="js/version.js?v=1"></script>
   <script src="js/tags.js?v=16"></script>
   <script src="js/praise-store.js?v=14"></script>
+  <script src="js/tj-areas.js?v=1"></script>
   <script src="js/tj-audio.js?v=7"></script>
   <script src="js/play-relay.js?v=1"></script>
   <script src="js/play-engine.js?v=9"></script>

@@ -93,6 +93,7 @@
 
 <script src="js/version.js"></script>
 <script src="js/broken-name.js?v=1"></script>
+<script src="js/tj-areas.js?v=1"></script>
 <script src="js/dataset-import.js"></script>
 <script src="lib/jszip.min.js"></script>
 <script src="js/pdf-rdb.js"></script>
@@ -106,10 +107,10 @@
   var esc = function (t) { return String(t == null ? "" : t).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
   var mb = function (n) { return n >= 1073741824 ? (n / 1073741824).toFixed(1) + "GB" : n >= 1048576 ? (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + "MB" : Math.max(1, Math.round(n / 1024)) + "KB"; };
   var SINGLE = "__낱개__";
-  var ASK_OPTS = [["", "— 어디에 둘지 고르세요 —"], ["praise", "🎵 찬양 앨범 — praise/"], ["audiosermon", "📻 설교·오디오북 — audiosermon/"],
-    ["audiobible", "🎧 성경 오디오(말씀듣기) — audiobible/"]]
-    .concat(D.EGW_LANGS.map(function (l) { return ["audioegw/" + l, "🎙 예언의신 오디오 " + l + " — audioegw/" + l + "/"]; }))
-    .concat([["sdahymnal", "🎹 찬미가 반주·찬양 — sdahymnal/"], ["-", "넣지 않음"]]);
+  var ASK_OPTS = [["", "— 어디에 둘지 고르세요 —"], ["praise", "🎵 찬양 앨범 — praise/"], ["a_sermon", "📻 오디오 설교 — a_sermon/"],
+    ["a_bible", "🎧 오디오 성경(말씀듣기) — a_bible/"]]
+    .concat(D.EGW_LANGS.map(function (l) { return ["a_books/" + l, "🎙 오디오북 " + l + " — a_books/" + l + "/"]; }))
+    .concat([["a_books", "🎙 오디오북(그 밖) — a_books/"], ["mr_hymnal", "🎹 반주용 찬미가 — mr_hymnal/"], ["-", "넣지 않음"]]);
 
   var picked = [];          // { abs, rel(placeEntry 에 줄 경로), size, mtime }
   var seenAbs = {};
@@ -145,13 +146,13 @@
     judgeQueue();
   }
 
-  // 참고도서(ebooks/ref 로 갈 PDF·epub) — 앱 재등록·맥 미드가드 「참고도서 고르기」와 같은 판정(js/ref-judge.js).
+  // 참고도서(e_books 로 갈 PDF·epub, v6.14.0) — 앱 재등록·맥 미드가드 「참고도서 고르기」와 같은 판정(js/ref-judge.js).
   //   스캔 PDF·그림 위주·잠긴 epub 은 앱이 담지 못하므로 tojesus 로 복사하지 않고 까닭을 보인다
   var judging = false;
   function refBound(f) {
     if (!window.RefJudge || !RefJudge.isCandidate(f.abs) || !f.url) return false;
     var e = D.placeEntry(f.rel);
-    return !!(e.dest && /^ebooks\/(ref\/|[^/]+$)/i.test(e.dest));
+    return !!(e.dest && /^e_books\//i.test(e.dest));
   }
   function judgeQueue() {
     if (judging) return;

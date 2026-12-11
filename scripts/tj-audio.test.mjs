@@ -12,7 +12,7 @@ function load(src) {
     console, Date
   };
   vm.createContext(ctx);
-  vm.runInContext((src || readFileSync(new URL("../js/tj-audio.js", import.meta.url), "utf8")) + "\n;this.TjAudio = TjAudio;", ctx);
+  vm.runInContext((readFileSync(new URL("../js/tj-areas.js", import.meta.url), "utf8") + "\n" + (src || readFileSync(new URL("../js/tj-audio.js", import.meta.url), "utf8"))) + "\n;this.TjAudio = TjAudio;", ctx);
   ctx.TjAudio._store = store;
   return ctx.TjAudio;
 }

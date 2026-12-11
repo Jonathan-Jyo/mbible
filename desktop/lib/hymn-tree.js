@@ -14,7 +14,7 @@ const { safeRel, AUDIO_EXT } = require("./rules.js");
 
 const MAX_DEPTH = 6, MAX_FILES = 40000;
 const NOT_HERE = "데스크톱에서는 안 됩니다";
-const NO_PICK = "데스크톱에서는 안 됩니다 — 찬미가 음원은 tojesus/sdahymnal 에 두고 첫화면 ⚙ 설정 › 파일관리 › 🔄 재등록을 하세요";
+const NO_PICK = "데스크톱에서는 안 됩니다 — 찬미가 음원은 tojesus/mr_hymnal 에 두고 첫화면 ⚙ 설정 › 파일관리 › 🔄 재등록을 하세요";
 const keyOf = (o) => "hymntree." + ((o && o.slot) || "hymn");
 const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch (e) { return false; } };
 

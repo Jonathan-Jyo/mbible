@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
+const TA = (() => { const c = {}; vm.runInNewContext(fs.readFileSync(new URL("../js/tj-areas.js", import.meta.url), "utf8") + "\n;globalThis.__a = TjAreas;", c); return c.__a; })();
 
 const NFD = (s) => s.normalize("NFD");
 const plain = (x) => JSON.parse(JSON.stringify(x));
@@ -105,7 +106,8 @@ function loadTojesus({ volumes, items, hymnLinked }) {
   let cleared = 0;
   const HymnFolder = { isLinked: () => hymnLinked, clear: () => { cleared++; }, scan: async () => {}, count: () => 0 };
   const DatasetImport = {
-    AREAS: [], AREA_KEYS: ["bethlehem", "ebooks", "egwbooks", "sdahymnal", "praise", "audiobible", "audioegw", "audiosermon", "_inbox", "attach"],
+    AREAS: [], AREA_KEYS: ["bethlehem", "a_bible", "e_books", "a_books", "a_sermon", "mr_hymnal", "praise", "attach", "_inbox"],
+    areaOf: (top) => TA.areaOf(top), LEGACY_KEYS: Object.keys(TA.LEGACY),
     DB_EXT: /\.(bdb|sdb|cdb|dct|hdb|cmp|wdb)$/i, AUDIO_EXT: /\.(mp3|m4a|aac|ogg|wav|opus|flac)$/i,
     isUpToDate: async () => true, storeDb: async () => ({ ok: true })
   };
@@ -165,7 +167,7 @@ test("재등록 — 음원 없는 앱 안 곡도 뺄 후보(유튜브 곡은 남
 test("TjAudio.folderLang — 언어 약자 폴더 · 옛 기본 역본 값은 실제 언어로", () => {
   const ls = fakeStorage({ "bible-listen-bible-ver": JSON.stringify({ en: "KR" }) });
   const ctx = { window: {}, localStorage: ls, console };
-  vm.runInNewContext(fs.readFileSync(new URL("../js/tj-audio.js", import.meta.url), "utf8") + "\n;globalThis.__A = TjAudio;", ctx);
+  vm.runInNewContext(fs.readFileSync(new URL("../js/tj-areas.js", import.meta.url), "utf8") + "\n" + fs.readFileSync(new URL("../js/tj-audio.js", import.meta.url), "utf8") + "\n;globalThis.__A = TjAudio;", ctx);
   const A = ctx.__A;
   assert.deepEqual(["KR", "EN", "ID", "CN", "JP", "쉬운성경(4복음)", "NIV", "Terjemahan Baru"].map(A.folderLang),
                    ["ko", "en", "in", "zh", "ja", "ko", "en", "in"]);

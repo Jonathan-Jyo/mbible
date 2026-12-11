@@ -30,6 +30,9 @@ package com.jonathan.biblemem;
 //   attachMigrate()             옛 첨부 폴더 문서(Documents)/항상예수께로 → tojesus/attach 로 옮기기 (v5.33.0)
 //   moveFile({ from, to })      tojesus 안에서 제자리로 옮기기(A1, v6.5.0) — 이름 그대로, 자리에 이미 있으면 두기
 //                               → { ok } · { ok:false, why: "exists" | "missing" | 까닭 }
+//   renameDir({ from, to })     맨 위 구역 폴더 이름 바꾸기(v6.14.0 — audiobible → a_bible 등). 새 이름 폴더가
+//                               파일 없이 비어 있으면 지우고 바꾼다 → { ok } · { ok:false, why: "exists" | "missing" | 까닭 }
+//   dropEmptyDir({ rel })       파일이 하나도 없는 폴더 지우기(빈 하위 칸까지) → { ok } · { ok:false, why: "notEmpty" | "missing" }
 // ============================================================================
 
 import android.Manifest;
@@ -363,7 +366,7 @@ public class TojesusFolderPlugin extends Plugin {
 
     @PluginMethod
     public void scan(PluginCall call) {
-        // sub: 한 구역만 훑는다(예: "audiobible") — 경로는 그래도 tojesus 기준으로 돌려준다
+        // sub: 한 구역만 훑는다(예: "a_bible") — 경로는 그래도 tojesus 기준으로 돌려준다
         String sub = call.getString("sub");
         if (sub != null && !sub.isEmpty() && !TojesusLink.safeRel(sub)) { call.reject("경로가 올바르지 않습니다"); return; }
         boolean hasSub = sub != null && !sub.isEmpty();
@@ -1123,7 +1126,7 @@ public class TojesusFolderPlugin extends Plugin {
     }
 
     // ── 제자리로 옮기기(A1, v6.5.0 대표 요청) ─────────────────────────────
-    // 재등록이 옛 egwbooks/·구역 밖 자료 파일을 「제자리로 옮길까요?」 묻고 하나씩 부른다. 옮기기만 하고 이름은 그대로(대표 결정).
+    // 재등록이 e_books 안 옛 칸·구역 밖 자료 파일을 「제자리로 옮길까요?」 묻고 하나씩 부른다. 옮기기만 하고 이름은 그대로(대표 결정).
     // 자리에 같은 이름이 이미 있으면 덮어쓰지 않고 { ok:false, why:"exists" }. 파일 길은 이름 바꾸기(날짜 그대로) →
     // 안 되면 복사 뒤 지우기(날짜를 옮겨 붙인다). SAF 길은 moveDocument(안드로이드 7+) → 안 되면 복사 뒤 지우기.
     // 오래 걸릴 수 있어(다른 저장소로 복사) 따로 돈다.
@@ -1196,6 +1199,115 @@ public class TojesusFolderPlugin extends Plugin {
         boolean gone = false;
         try { gone = DocumentsContract.deleteDocument(cr(), src); } catch (Exception ignored) { /* 원본이 남으면 다음 재등록 때 다시 묻는다 */ }
         return gone ? new JSObject().put("ok", true) : new JSObject().put("ok", true).put("left", true);
+    }
+
+    // ── 구역 폴더 이름 바꾸기(v6.14.0) ─────────────────────────────────────
+    // 재등록이 「옛 이름 폴더를 새 이름으로 바꿀까요?」 묻고 부른다. 폴더째 이름만 바꾸므로 파일 수와 상관없이 빠르다.
+    // 새 이름 폴더에 이미 파일이 있으면 { ok:false, why:"exists" } — 화면 쪽이 moveFile 로 파일마다 옮긴 뒤 dropEmptyDir 로 치운다
+    @PluginMethod
+    public void renameDir(PluginCall call) {
+        String from = call.getString("from"), to = call.getString("to");
+        if (!TojesusLink.safeRel(from) || !TojesusLink.safeRel(to) || from.contains("/") || to.contains("/")) { call.reject("경로가 올바르지 않습니다"); return; }
+        new Thread(() -> {
+            try {
+                File fr = fileRoot();
+                if (fr != null) {
+                    if (!TojesusLink.canWrite(getContext(), fr)) { call.reject(READ_ONLY_MSG, "READ_ONLY"); return; }
+                    File a = TojesusLink.child(fr, from), b = TojesusLink.child(fr, to);
+                    if (!a.isDirectory()) { call.resolve(new JSObject().put("ok", false).put("why", "missing")); return; }
+                    if (b.exists()) {
+                        if (!b.isDirectory() || treeHasFiles(b)) { call.resolve(new JSObject().put("ok", false).put("why", "exists")); return; }
+                        deleteTree(b);
+                    }
+                    call.resolve(a.renameTo(b) ? new JSObject().put("ok", true) : new JSObject().put("ok", false).put("why", "이름을 바꾸지 못했습니다"));
+                    return;
+                }
+                Uri tree = TojesusLink.pickedTree(getContext());
+                String root = rootId();
+                if (tree == null || root == null) throw new IOException("tojesus 폴더가 연결되어 있지 않습니다");
+                Map<String, String[]> kids = childrenQuiet(tree, root);
+                String[] a = kids.get(from), b = kids.get(to);
+                if (a == null || !MIME_DIR.equals(a[1])) { call.resolve(new JSObject().put("ok", false).put("why", "missing")); return; }
+                if (b != null) {
+                    if (!MIME_DIR.equals(b[1]) || safHasFiles(tree, b[0], 16)) { call.resolve(new JSObject().put("ok", false).put("why", "exists")); return; }
+                    DocumentsContract.deleteDocument(cr(), DocumentsContract.buildDocumentUriUsingTree(tree, b[0]));
+                }
+                Uri done = DocumentsContract.renameDocument(cr(), DocumentsContract.buildDocumentUriUsingTree(tree, a[0]), to);
+                call.resolve(done != null ? new JSObject().put("ok", true) : new JSObject().put("ok", false).put("why", "이름을 바꾸지 못했습니다"));
+            } catch (NoLink e) {
+                call.reject(e.getMessage());
+            } catch (Exception e) {
+                call.resolve(new JSObject().put("ok", false).put("why", String.valueOf(e.getMessage())));
+            }
+        }).start();
+    }
+
+    @PluginMethod
+    public void dropEmptyDir(PluginCall call) {
+        String rel = call.getString("rel");
+        if (!TojesusLink.safeRel(rel)) { call.reject("경로가 올바르지 않습니다"); return; }
+        new Thread(() -> {
+            try {
+                File fr = fileRoot();
+                if (fr != null) {
+                    File d = TojesusLink.child(fr, rel);
+                    if (!d.isDirectory()) { call.resolve(new JSObject().put("ok", false).put("why", "missing")); return; }
+                    if (treeHasFiles(d)) { call.resolve(new JSObject().put("ok", false).put("why", "notEmpty")); return; }
+                    deleteTree(d);
+                    call.resolve(new JSObject().put("ok", !d.exists()));
+                    return;
+                }
+                Uri tree = TojesusLink.pickedTree(getContext());
+                String root = rootId();
+                if (tree == null || root == null) throw new IOException("tojesus 폴더가 연결되어 있지 않습니다");
+                String id = root;
+                for (String seg : rel.split("/")) {
+                    String[] k = childrenQuiet(tree, id).get(seg);
+                    if (k == null || !MIME_DIR.equals(k[1])) { call.resolve(new JSObject().put("ok", false).put("why", "missing")); return; }
+                    id = k[0];
+                }
+                if (safHasFiles(tree, id, 16)) { call.resolve(new JSObject().put("ok", false).put("why", "notEmpty")); return; }
+                boolean gone = DocumentsContract.deleteDocument(cr(), DocumentsContract.buildDocumentUriUsingTree(tree, id));
+                call.resolve(new JSObject().put("ok", gone));
+            } catch (NoLink e) {
+                call.reject(e.getMessage());
+            } catch (Exception e) {
+                call.resolve(new JSObject().put("ok", false).put("why", String.valueOf(e.getMessage())));
+            }
+        }).start();
+    }
+
+    /** 폴더 아래 어디든 숨은 것(.으로 시작하는 파일)이 아닌 파일이 하나라도 있나 — 안내·주소록(.json·.md)도 파일로 센다.
+     *  숨은 폴더 안도 들여다본다. 못 읽거나 너무 깊으면 「있다」로 본다 — 지우지 않게 */
+    private static boolean treeHasFiles(File d) { return treeHasFiles(d, 0); }
+    private static boolean treeHasFiles(File d, int depth) {
+        if (depth > 16) return true;
+        File[] kids = d.listFiles();
+        if (kids == null) return true;
+        for (File k : kids) {
+            if (k.isDirectory()) { if (treeHasFiles(k, depth + 1)) return true; }
+            else if (!k.getName().startsWith(".")) return true;
+        }
+        return false;
+    }
+
+    /** 파일 없는 폴더 나무를 지운다 — 빈 하위 칸과 숨은 파일(.nomedia·.DS_Store)만 있을 때 부른다 */
+    private static void deleteTree(File d) {
+        File[] kids = d.listFiles();
+        if (kids != null) for (File k : kids) { if (k.isDirectory()) deleteTree(k); else if (!k.delete()) k.deleteOnExit(); }
+        if (!d.delete()) d.deleteOnExit();
+    }
+
+    /** SAF 폴더 아래에 숨은 것이 아닌 파일이 있나 — 목록을 못 읽거나 너무 깊으면 「있다」로 본다(지우지 않게, v6.14.0 검토 H1) */
+    private boolean safHasFiles(Uri tree, String dirId, int depth) {
+        if (depth < 0) return true;
+        Map<String, String[]> kids;
+        try { kids = children(tree, dirId); } catch (IOException e) { return true; }
+        for (Map.Entry<String, String[]> e : kids.entrySet()) {
+            if (MIME_DIR.equals(e.getValue()[1])) { if (safHasFiles(tree, e.getValue()[0], depth - 1)) return true; }
+            else if (!e.getKey().startsWith(".")) return true;
+        }
+        return false;
     }
 
     private static void copyAll(InputStream in, OutputStream out) throws IOException {

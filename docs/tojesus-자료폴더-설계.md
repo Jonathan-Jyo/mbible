@@ -504,3 +504,38 @@ listen.html(리모컨) ──PlayEngine.cmd──▶ 재생 엔진(player.html, 
 - **백업은 문서(Documents)에 그대로** — 대표 판단: 다른 폴더에 있어야 백업의 뜻이 있다(tojesus 를 지우거나 SD카드를 잃어도 남는다). 다만 같은 기기 안이라 기기를 잃으면 함께 사라진다 → 가끔 드라이브·PC 로 내보낼 것
 - 구글드라이브의 첨부 폴더 이름(기본 「항상예수께로」)은 구름 쪽이라 그대로 둔다
 - `attach` 는 이 앱만의 칸이다(두 앱 공통 약속 Gospel_Harmony/EGW/tojesus-데이터셋-설계.md 덧붙임 4 에는 없다)
+
+---
+
+## 16. 구역 이름을 새로 — a_bible · e_books · a_books · a_sermon · mr_hymnal (대표 결정 2026-12-11, v6.14.0)
+
+| 새 이름 | 옛 이름 | 담는 것 |
+|---|---|---|
+| `a_bible/` | `audiobible/` | 오디오 성경 — 언어(역본)별 하위 폴더 |
+| `e_books/` | `ebooks/` · `egwbooks/` | `<언어>/책.wdb`(KR·EN·CN·JP·ID) = 화잇저서(대조읽기) · 바로 아래 `.epub .pdf .rdb` = 참고도서(언어 구분 없음) |
+| `a_books/` | `audioegw/` | 오디오북 — `<언어>/<책>/` 은 화잇저서와 이어짐, 일반 오디오북도 |
+| `a_sermon/` | `audiosermon/` | 오디오 설교 |
+| `mr_hymnal/` | `sdahymnal/` | 반주용 찬미가(찬송가 반주로 바꿔 넣어도 됨) · 주소록 .json |
+
+그대로: `bethlehem/`(화잇저서 인덱스 .cdb 도) · `praise/` · `attach/` · `_inbox/`. 지운 것: 빈 `ebooks/`(e_books 로 통일).
+
+- **이름은 한 곳** — `js/tj-areas.js`(TjAreas). 데스크톱 폴더 연결 옮기기(`desktop/lib/tojesus.js` LEGACY)만 같은 표를 따로 적는다
+- **옛 이름도 읽는다** — 맨 위 폴더 이름을 `TjAreas.areaOf` 로 새 구역에 모은다. 말씀듣기·👂 는 `TjAreas.scanArea` 로 새 이름과 옛 이름 폴더를 함께 훑는다
+- **재등록이 묻고 바꾼다** — `DatasetImport.renamePlan`(파일이 든 옛 이름 폴더) → 한 번 묻고 `TojesusFolder.renameDir`(폴더째 이름만, 빠르다). 새 이름 폴더에 이미 파일이 있으면 `moveFile` 로 파일마다(같은 이름은 남김) → `dropEmptyDir` 로 빈 옛 폴더를 치운다. 빈 새 폴더를 만들기(`ensureDirs`) **전에** 한다. [취소]면 다시 묻지 않는다(`bible-tj-rename-skip`)
+- **e_books 안 자리** — `tidyPlan` 이 `egw/<언어>/ → <언어>/` · `ref/ → 바로 아래` · 언어 칸 없는 .wdb → `<언어>/` 를 「제자리로 옮길까요?」 로 묻는다. 옛 이름 폴더 안은 건드리지 않는다(이름 바꾸기가 맡음)
+- **앱 안 이름은 그대로** — `bookFileName`: `e_books/KR/DA.wdb → ko_DA` · `e_books/EN/DA.wdb → DA` · 옛 `ebooks/egw/KR/…`·`egwbooks/ko_DA.wdb` 도 같은 이름. 형광펜·기록이 이어진다
+- **들은 자리** — `TjAudio.posKey` 가 늘 새 이름 경로를 열쇠로 쓴다. 앱을 열 때 `bible-listen-pos` 의 옛 경로 열쇠를 한 번 바꾸고(`TjAreas.migrateOnce`), 이어 듣기·재생 기록(`bible-listen-last` · `play-log`)은 폴더 이름을 바꾼 **뒤에만** 바꾼다(실제 파일 경로라서)
+- **찬미가 연결** — 재등록이 음원이 든 실제 폴더 이름(`mr_hymnal` 또는 아직 안 바꾼 `sdahymnal`)으로 `HymnTree.adopt`
+- 형제 앱 약속: `Gospel_Harmony/EGW/tojesus-데이터셋-설계.md` 덧붙임 5
+
+### 「폴더에 없는 자료는 기능 단추를 보이지 않는다」(같은 날 대표 원칙)
+
+| 자료 | 숨는 단추 | 판정 |
+|---|---|---|
+| 오디오(a_bible·a_books·a_sermon) | 첫화면 👂 말씀듣기 | 지난 재등록 요약으로 곧바로 → 폴더를 훑어 맞춤(index.html). 웹·mini 는 늘 숨김 |
+| 〃 | 말씀듣기 성경듣기·오디오북·설교듣기 칸 | 칸마다 훑기(listen-app.js `markTabs`) |
+| 오디오 성경 / 오디오북 | 성경 👂·「이 장 듣기」 / 화잇 책 창 👂 | `body.can-listen` / `body.can-listen-egw` 따로(reader-listen.js) |
+| 찬미가 가사(hym:) | 매일찬양 「찬미가」 칸 · 성경읽기 ♪ | `Hymnal.hasAny` · `updateHymnalChip` |
+| 주석(cmt:) | 「주」 · 검색 「주석」 탭 | `updateCmtChip` → `showSearchTab` |
+| 화잇저서·참고도서(egw:·ref:) | 「참」 · 검색 「참고」 탭 | `updateEgwChip` → `showSearchTab` |
+| 원어(org:)·원어사전(dct:) | 「원」 · 맥 원어 콘코던스 단추·메뉴 · 「원어 연구」 배치 | `updateOrgChip` · desktop-panels.js `checkFeatures` → `desktopFeatures` → 메뉴 다시 만들기 |
