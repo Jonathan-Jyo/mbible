@@ -517,6 +517,7 @@ const DatasetImport = (() => {
   function looseKind(path) {
     const segs = String(path || "").split("/"), leaf = segs[segs.length - 1] || "";
     if (segs.length === 1 && /\.(md|txt|json)$/i.test(leaf)) return null;
+    if (segs.length === 1 && /^help\.html$/i.test(leaf)) return null;   // 맨 위 도움말(tojesus/help.html, v6.1.0) — 자료가 아니다(v6.15.1)
     if (isJunk(leaf)) return null;
     if (DB_EXT.test(leaf)) return "db";
     if (/\.zip$/i.test(leaf)) return /백업|backup/i.test(leaf) ? null : "zip";   // 앱 백업 묶음은 풀 자료가 아니다

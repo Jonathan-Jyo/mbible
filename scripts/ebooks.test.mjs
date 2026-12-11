@@ -100,6 +100,8 @@ test("구역 폴더 밖에 둔 파일 — 자료는 읽고, 압축은 풀지 묻
   assert.equal(D.looseKind("새 폴더/주님.mp3"), "audio");
   assert.equal(D.looseKind("00_읽어주세요.md"), null);
   assert.equal(D.looseKind("tojesus.json"), null);
+  assert.equal(D.looseKind("help.html"), null);                          // 맨 위 도움말은 알리지 않는다(v6.15.1)
+  assert.equal(D.looseKind("책/help.html"), "other");                     // 다른 칸의 html 은 그대로
   assert.equal(D.looseKind("사진.jpg"), "other");
   assert.equal(D.bookFileName("내 책들/ko_DA.wdb"), "ko_DA.wdb");          // 아무 데나 두어도 앱 안 이름은 같다
 });
