@@ -3,7 +3,7 @@
 // TjAudio — tojesus 폴더의 오디오(성경·예언의신·설교)를 재생 엔진이 다루는 약속
 //
 //   재생 엔진(js/play-engine.js)의 곡 id 는 매일찬양 곡이면 "ps-…", tojesus 오디오면
-//   "tj:audiobible/개역한글/01_창세기/001.mp3" 처럼 tojesus 기준 경로에 "tj:" 를 붙인다.
+//   "tj:a_bible/개역한글/01_창세기/001.mp3" 처럼 tojesus 기준 경로에 "tj:" 를 붙인다.
 //   소리는 "/_tojesus_/경로" 로 부르면 안드로이드가 그 자리에서 흘려 준다(TojesusMedia.java).
 //
 //   이어 듣기 — 파일마다 들은 자리를 기억한다(긴 설교·오디오북). 끝까지 들으면 「들음」으로 남긴다.
@@ -12,6 +12,9 @@
 // ─────────────────────────────────────────────────────────────────────
 const TjAudio = (() => {
   const PREFIX = "tj:";
+  const TA = () => (typeof TjAreas !== "undefined" ? TjAreas : null);
+  const areaOf = (top) => (TA() ? TA().areaOf(top) : String(top || "").toLowerCase());
+  const renamePath = (rel) => (TA() ? TA().renamePath(rel) : String(rel));
   const POS_KEY = "bible-listen-pos";     // { 경로: { pos, dur, done, count, at } } — count: 끝까지 들은 횟수
   const LAST_KEY = "bible-listen-last";   // { list:[경로…], rel, at, title } — 「이어 듣기」
   const POS_MAX = 5000;                   // 기억해 둘 파일 수(성경 한 역본 1,189장) — 넘으면 오래된 것부터 지운다
@@ -58,12 +61,13 @@ const TjAudio = (() => {
   function titleOf(rel) {
     const seg = String(rel).split("/");
     const file = seg[seg.length - 1] || "";
-    if (seg[0] === "audiobible" && seg.length >= 4) {
+    const top = areaOf(seg[0]);                      // 옛 이름(audiobible…)도 새 이름(a_bible…)으로 본다(v6.14.0)
+    if (top === "a_bible" && seg.length >= 4) {
       const n = chapterOf(file);
       return `${dropNum(seg[2])} ${n != null ? n + "장" : stripExt(file)} · ${seg[1]}`;
     }
-    if (seg[0] === "audioegw" && seg.length >= 4) return `${dropNum(seg[2])} ${chapterLabel(file)}`;
-    if (seg[0] === "audiosermon" && seg.length >= 3) return `${stripExt(file)} · ${seg[1]}`;
+    if (top === "a_books" && seg.length >= 4) return `${dropNum(seg[2])} ${chapterLabel(file)}`;
+    if (top === "a_sermon" && seg.length >= 3) return `${stripExt(file)} · ${seg[1]}`;
     return stripExt(file);
   }
 
@@ -73,8 +77,14 @@ const TjAudio = (() => {
     catch (e) { console.warn("[TjAudio] 들은 자리를 저장하지 못했습니다", e); }
   }
 
-  const positions = () => _load(POS_KEY, {});
-  function posOf(rel) { return positions()[rel] || null; }
+  // 읽을 때 옛 이름 열쇠가 섞여 있으면(백업을 되살린 뒤 등) 새 이름으로 바꿔 둔다(v6.14.0 검토 M6)
+  function positions() {
+    try { const raw = localStorage.getItem(POS_KEY); if (TA() && TA().hasLegacy(raw)) TA().migrateSaved(localStorage, TA().POS_KEYS); } catch (e) { /* 그대로 읽는다 */ }
+    return _load(POS_KEY, {});
+  }
+  // 들은 자리의 열쇠 — 늘 새 폴더 이름으로(v6.14.0). 폴더 이름을 아직 안 바꾼 기기에서도, 바꾼 뒤에도 같은 기록이다
+  const posKey = (rel) => renamePath(rel);
+  function posOf(rel) { const all = positions(); return all[posKey(rel)] || all[rel] || null; }
   /** 끝까지 들은 횟수 — 옛 기록(count 없음)은 들음이면 1 */
   function countOf(p) { return p ? (p.count || (p.done ? 1 : 0)) : 0; }
   /** 「✓ 들음」 꼬리표 — 두 번 넘게 들었으면 「✓ 3번 들음」 */
@@ -83,9 +93,10 @@ const TjAudio = (() => {
     const all = positions();
     // 「들음」은 끝까지 들었을 때 붙고 다시 들어도 그대로 남는다. 끝까지 들을 때마다 횟수가 하나 는다(v5.35.0).
     // 다시 듣는 중이면 pos 에 그 자리가 남아 이어 듣기가 그리로 간다(done 이면서 pos > 0 = 다시 듣는 중)
-    const was = all[rel] || {};
+    const key = posKey(rel), was = all[key] || all[rel] || {};
+    if (key !== rel) delete all[rel];
     const count = (was.count || (was.done ? 1 : 0)) + (done ? 1 : 0);
-    all[rel] = { pos: done ? 0 : Math.round(pos), dur: Math.round(dur || 0), done: !!done || !!was.done, count, at: Date.now() };
+    all[key] = { pos: done ? 0 : Math.round(pos), dur: Math.round(dur || 0), done: !!done || !!was.done, count, at: Date.now() };
     const keys = Object.keys(all);
     if (keys.length > POS_MAX) keys.sort((a, b) => all[a].at - all[b].at).slice(0, keys.length - POS_MAX).forEach(k => delete all[k]);
     _save(POS_KEY, all);
@@ -141,6 +152,6 @@ const TjAudio = (() => {
   }
 
   return { PREFIX, AUDIO_EXT, isId, relOf, idOf, urlOf, titleOf, chapterLabel, dropNum, numOf, stripExt, chapterOf, chapterMap,
-           positions, posOf, countOf, doneLabel, savePos, resumeAt, last, setLast, clearAll,
+           positions, posKey, posOf, countOf, doneLabel, savePos, resumeAt, last, setLast, clearAll,
            LANG_NAME, folderLang, bibleVer, setBibleVer };
 })();

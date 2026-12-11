@@ -2,11 +2,11 @@
 // ─────────────────────────────────────────────────────────────────────
 // 그 장 듣기 — 성경읽기·화잇 책 화면에서 지금 읽는 장의 오디오를 튼다 (안드로이드 앱)
 //
-//   성경  tojesus/audiobible/<역본>/<01_창세기>/<001.mp3>
+//   성경  tojesus/a_bible/<역본>/<01_창세기>/<001.mp3>   (옛 이름 audiobible 도 — js/tj-areas.js, v6.14.0)
 //         역본 칸은 지금 역본 이름과 같은 것 → 없으면 같은 언어의 오디오(한글 본문 → 한글 · 영문 본문 → 영문, v5.31.2)
 //         같은 언어가 여럿이면 언어별 기본 역본(TjAudio.bibleVer) → 정하지 않았으면 처음 한 번 묻고 기억(v5.32.0)
 //         → 그 언어 오디오가 아예 없으면 다른 언어로 들을지 묻는다. 책은 앞 번호(01~66)나 이름으로 찾는다
-//   화잇  tojesus/audioegw/<KR·EN…>/<책>/<001….mp3>
+//   화잇  tojesus/a_books/<KR·EN…>/<책>/<001….mp3>     (옛 이름 audioegw 도)
 //         책 칸은 약호(DA)·약칭(소망)·온 제목(시대의 소망 · The Desire of Ages) 무엇으로 지어도 찾는다.
 //         장: 목차 이름의 장 번호(「2장 씨 뿌리는 자」·「Chapter 2」) — 목차에는 장 안의 작은 제목도 섞여 있어
 //         차례 번호를 그대로 쓰면 어긋난다. 파일 이름에 장 제목이 있으면(「003_씨 뿌리는 자」) 제목을 먼저 맞춘다
@@ -61,7 +61,7 @@
     if (withNum) { const n = prefixNum(name); if (n >= 1 && n <= 66) return n - 1; }
     return -1;
   }
-  /** audiobible 의 파일 하나가 어느 책인가 — 책 폴더 → 파일 이름 → 역본 폴더 이름 */
+  /** a_bible 의 파일 하나가 어느 책인가 — 책 폴더 → 파일 이름 → 역본 폴더 이름 */
   function bookOfFile(p) {
     const seg = p.split("/"), dirs = seg.slice(2, -1), leaf = TjAudio.stripExt(seg[seg.length - 1]);
     for (const d of dirs) { const b = bookIn(d, true); if (b >= 0) return b; }
@@ -86,21 +86,26 @@
     LS: ["화잇 자서전", "Life Sketches"], SL: ["성화의 생애", "The Sanctified Life"], GW: ["복음의 일꾼", "Gospel Workers"]
   };
 
-  // 화면을 열 때 tojesus 가 연결되어 있고 오디오 자료가 있으면 👂 단추들이 보이게(body.can-listen)
+  // 화면을 열 때 tojesus 가 연결되어 있고 오디오 자료가 있으면 👂 단추들이 보이게(v6.14.0 — 따로 판정)
+  //   body.can-listen     성경 오디오(a_bible)가 있다 — 성경 👂 · 장 머리 「👂 이 장 듣기」
+  //   body.can-listen-egw 오디오북(a_books)이 있다 — 화잇 책 창의 👂
   async function init() {
     if (!T()) return;
     try {
       const st = await T().status();
       if (!st.linked || !st.ok) return;
-      const hasAudio = (sub) => T().scan({ sub }).then(r => (r.files || []).some(f => TjAudio.AUDIO_EXT.test(f.path))).catch(() => false);
-      if (await hasAudio("audiobible") || await hasAudio("audioegw")) document.body.classList.add("can-listen");
+      const cnt = TjAreas.audioCounts();              // 지난 재등록 요약 — 없을 때만 폴더를 훑는다(검토 M3)
+      const hasAudio = (area) => cnt ? Promise.resolve(cnt[area] > 0)
+        : TjAreas.scanArea(T(), area).then(fs => fs.some(f => TjAudio.AUDIO_EXT.test(f.path))).catch(() => false);
+      if (await hasAudio("a_bible")) document.body.classList.add("can-listen");
+      if (await hasAudio("a_books")) document.body.classList.add("can-listen-egw");
     }
     catch (e) { console.warn("[그 장 듣기] tojesus 연결을 확인하지 못했습니다", e); }
   }
   document.addEventListener("DOMContentLoaded", init);
 
   async function scan(area) {
-    try { return ((await T().scan({ sub: area })).files || []).map(f => f.path).filter(p => TjAudio.AUDIO_EXT.test(p)); }
+    try { return (await TjAreas.scanArea(T(), area)).map(f => f.path).filter(p => TjAudio.AUDIO_EXT.test(p)); }
     catch (e) { showToast("tojesus 폴더를 읽지 못했습니다 — 첫화면 ⚙ 설정에서 재등록해 주세요"); return null; }
   }
   function play(list, start) {
@@ -147,10 +152,10 @@
   };
   async function listenBible() {
     showToast("성경 오디오를 찾는 중…");
-    const files = await scan("audiobible");
+    const files = await scan("a_bible");
     if (!files) return;
     const vers = [...new Set(files.map(p => p.split("/")[1]))].sort();
-    if (!vers.length) { showToast("tojesus/audiobible 에 성경 오디오가 없습니다"); return; }
+    if (!vers.length) { showToast("tojesus/a_bible 에 성경 오디오가 없습니다"); return; }
     const koName = BOOKS[state.bookIdx][1];
     // 이 책이 들어 있는 역본만 후보로(v5.33.1) — 요한복음만 담긴 역본을 골라 놓고 「창세기가 없다」로 끝나지 않게
     const byVer = {};
@@ -161,7 +166,7 @@
     }
     const withBook = vers.filter(v => byVer[v]);
     if (!withBook.length) {
-      showToast(`${koName} 오디오가 tojesus/audiobible 에 없습니다 — 있는 역본: ${vers.map(label).join(", ")}`);
+      showToast(`${koName} 오디오가 tojesus/a_bible 에 없습니다 — 있는 역본: ${vers.map(label).join(", ")}`);
       return;
     }
     const want = norm(verNameShort(baseVersion()));
@@ -186,7 +191,7 @@
       }
     }
     if (!ver) {
-      if (!confirm(`${koName}의 ${LANG_NAME[lang] || "이 본문과 같은 언어의"} 오디오가 tojesus/audiobible 에 없습니다.\n\n` +
+      if (!confirm(`${koName}의 ${LANG_NAME[lang] || "이 본문과 같은 언어의"} 오디오가 tojesus/a_bible 에 없습니다.\n\n` +
         `${koName}이(가) 있는 오디오: ${withBook.map(label).join(", ")}\n\n그중 「${label(withBook[0])}」로 들을까요?`)) return;
       ver = withBook[0];
     }
@@ -275,7 +280,7 @@
     if (!chapters.length) { showToast("이 책에는 장 구분이 없어 장을 찾을 수 없습니다"); return; }
     const ch = currentChapter(chapters, g.shown || g.page);
     showToast("화잇 오디오를 찾는 중…");
-    const files = await scan("audioegw");
+    const files = await scan("a_books");
     if (!files) return;
     // 지금 보는 말을 먼저 — 한글로 읽으면 KR, 영문이면 EN. 없으면 다른 말
     const langs = [...new Set(files.map(p => p.split("/")[1]))];
@@ -305,6 +310,6 @@
       showToast(`👂 ${label} ${ch.num}장${ch.title ? ` 「${ch.title}」` : ""}부터 · ${lang}` + (byTitle ? "" : " (장 번호로 찾음)"));
       return;
     }
-    showToast(missing || `tojesus/audioegw 에 「${label}」 오디오가 없습니다 — 폴더 이름을 「${g.code}」나 「${(EGW_TITLES[g.code] || [label])[0]}」로 지어 주세요`);
+    showToast(missing || `tojesus/a_books 에 「${label}」 오디오가 없습니다 — 폴더 이름을 「${g.code}」나 「${(EGW_TITLES[g.code] || [label])[0]}」로 지어 주세요`);
   }
 })();

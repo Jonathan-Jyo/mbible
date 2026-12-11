@@ -1,7 +1,7 @@
 "use strict";
 // ─────────────────────────────────────────────────────────────────────
 // EpubRdb — epub 을 참고도서(.rdb) 꼴로 바꾼다(v5.47.0, 참고도서 2단계 — 대표 결정 12-06)
-//   tojesus/ebooks/ref 에 epub 을 넣고 재등록하면 앱이 이것으로 바꿔 앱 안에 ref: 로 담는다. 맥에서 따로 돌릴 변환기가 없다.
+//   tojesus/e_books 에 epub 을 넣고 재등록하면 앱이 이것으로 바꿔 앱 안에 ref: 로 담는다. 맥에서 따로 돌릴 변환기가 없다.
 //   .rdb 는 화잇 저서(.wdb)와 같은 표 — Egw(code, page, chapter, ptext) · Meta(…, pagekind="seq", kind="ref") · Book(title, lang)
 //   그래서 목차·쪽 넘기기·검색·형광펜·장절 링크를 화잇 책과 함께 쓴다.
 //

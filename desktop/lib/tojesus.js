@@ -371,7 +371,7 @@ function createTojesus({ store, candidates }) {
   //   행선지(dest)는 화면이 DatasetImport.placeEntry · destForAsk 로 정해 보낸다. 여기서는 안전하게 쓰기만 한다:
   //   임시 이름(…tj-part)으로 다 쓴 뒤 이름을 바꾸고(끊겨도 잘린 파일이 남지 않게), 원본의 수정 날짜를 지킨다
   //   (재등록이 날짜로 새것을 가린다). 같은 크기·날짜면 건너뛰고, 폴더 쪽이 더 새것이면 덮지 않는다
-  const IMPORT_AREAS = new Set(["bethlehem", "audiobible", "ebooks", "audioegw", "sdahymnal", "praise", "audiosermon", "_inbox"]);
+  const IMPORT_AREAS = new Set(["bethlehem", "a_bible", "e_books", "a_books", "mr_hymnal", "praise", "a_sermon", "_inbox"]);
   const IMPORT_PART = ".tj-part";
   const SKIP_NAME = (n) => n.startsWith(".") || n === "__MACOSX" || /^(thumbs\.db|desktop\.ini)$/i.test(n);
   let importCancel = false;
@@ -473,9 +473,55 @@ function createTojesus({ store, candidates }) {
     } catch (e) { return { ok: false, why: (e && e.message) || String(e) }; }
   }
 
+  // ── 구역 폴더 이름 바꾸기(v6.14.0 — audiobible → a_bible 등, 재등록이 묻고 부른다) ──
+  //   { from, to }: 맨 위 폴더 이름 → { ok } · { ok:false, why: "missing" | "exists"(새 이름에 파일이 있다 — 파일마다 옮긴다) | 까닭 }
+  //   새 이름 폴더가 비어 있으면(파일 없이 빈 칸만) 지우고 바꾼다
+  //   못 읽거나 너무 깊으면 「있다」로 본다 — 지우지 않게(v6.14.0 검토 M1)
+  const hasFiles = (abs, depth = 0) => {
+    if (depth > 16) return true;
+    let kids;
+    try { kids = fs.readdirSync(abs, { withFileTypes: true }); } catch (e) { return true; }
+    return kids.some(k => (k.isDirectory() ? hasFiles(path.join(abs, k.name), depth + 1) : !k.name.startsWith(".")));
+  };
+  async function renameDir(o = {}) {
+    if (!safeRel(o.from) || !safeRel(o.to) || String(o.from).includes("/") || String(o.to).includes("/")) return { ok: false, why: "경로가 올바르지 않습니다" };
+    const src = inside(o.from), dst = inside(o.to);
+    if (!isDir(src)) return { ok: false, why: "missing" };
+    try {
+      if (fs.existsSync(dst)) {
+        if (!isDir(dst) || hasFiles(dst)) return { ok: false, why: "exists" };
+        await fsp.rm(dst, { recursive: true, force: true });           // 파일 없는 빈 칸(.DS_Store 같은 숨은 파일뿐)
+      }
+      await fsp.rename(src, dst);
+      return { ok: true };
+    } catch (e) { return { ok: false, why: (e && e.message) || String(e) }; }
+  }
+  // { rel } 폴더에 파일이 하나도 없으면 지운다(빈 하위 칸까지) → { ok } · { ok:false, why: "missing" | "notEmpty" }
+  async function dropEmptyDir(o = {}) {
+    if (!safeRel(o.rel)) return { ok: false, why: "경로가 올바르지 않습니다" };
+    const abs = inside(o.rel);
+    if (!isDir(abs)) return { ok: false, why: "missing" };
+    if (hasFiles(abs)) return { ok: false, why: "notEmpty" };
+    try { await fsp.rm(abs, { recursive: true, force: true }); return { ok: true }; }
+    catch (e) { return { ok: false, why: (e && e.message) || String(e) }; }
+  }
+  // 폴더 연결(외부 폴더 → 구역)의 옛 구역 이름을 새 이름으로 — js/tj-areas.js 의 LEGACY 와 같은 표
+  const LEGACY = { audiobible: "a_bible", ebooks: "e_books", egwbooks: "e_books", audioegw: "a_books", audiosermon: "a_sermon", sdahymnal: "mr_hymnal" };
+  (function renameLinkTargets() {
+    const links = store.get(FLINK_KEY) || [];
+    let changed = false;
+    const out = links.map(l => {
+      const k = String(l.target || "").normalize("NFC").toLowerCase(), nk = LEGACY[k];
+      if (!nk) return l;
+      changed = true;
+      return { ...l, target: nk };
+    });
+    if (changed) store.set(FLINK_KEY, out);
+  })();
+
   const notHere = () => reject(NOT_HERE);
   return {
-    moveFile,
+    moveFile, renameDir, dropEmptyDir,
     importWalk, importFiles, importCopy, importStop,
     dir, link, releaseOwner,
     status, findDefault, forget, scan, ensureDirs,

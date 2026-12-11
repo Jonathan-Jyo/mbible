@@ -86,7 +86,7 @@ async function main(argv) {
     `- 살핀 곳: ${inputs.join(" · ")}`,
     `- 모은 곳: ${dry ? "(고르기만 함 — 복사하지 않음)" : to}`,
     `- 결과: 넣을 수 있음 **${good.length}권** · 안 됨 ${rows.length - good.length}권 (모두 ${rows.length}권)`, "",
-    "넣을 수 있는 책은 tojesus 폴더(또는 tojesus/ebooks/ref)에 넣고 앱에서 🔄 재등록하세요. 안 되는 책은 전용 리더기(PDF 앱·전자책 앱)로 읽으세요.", "",
+    "넣을 수 있는 책은 tojesus 폴더(또는 tojesus/e_books)에 넣고 앱에서 🔄 재등록하세요. 안 되는 책은 전용 리더기(PDF 앱·전자책 앱)로 읽으세요.", "",
     "| | 책 | 판정 | 까닭 | 크기 |", "|---|---|---|---|---|",
     ...rows.map(r => `| ${r.ok ? "✅" : "✗"} | ${rel(r.file).replace(/\|/g, "\\|")} | ${r.kind}${r.pages ? ` · ${r.pages}쪽` : ""} | ${r.why} | ${mb(r.size)} |`)];
   if (!dry && good.length) {

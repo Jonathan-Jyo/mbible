@@ -3,12 +3,12 @@
 // tojesus로 보내기 — 고른 파일·폴더를 tojesus 의 제자리에 복사한다 (v1.0.0, 2026-12-06)
 // ----------------------------------------------------------------------------
 // 자리는 앱(항상예수께로)이 압축을 풀 때 쓰는 규칙과 **같은 코드**(js/dataset-import.js placeEntry)로 정한다.
-//   zip → _inbox(앱이 재등록 때 풀지 묻는다) · 예언의신 .wdb → ebooks/egw/<KR·EN…> · 참고도서 .rdb·.epub·.pdf → ebooks/ref ·
-//   성경·주석·원어·사전·찬미가 자료 → bethlehem · 주소록 .json → sdahymnal · 구역 이름 폴더(praise/…)는 그 구역 그대로
+//   zip → _inbox(앱이 재등록 때 풀지 묻는다) · 화잇 .wdb → e_books/<KR·EN…> · 참고도서 .rdb·.epub·.pdf → e_books 바로 아래 ·
+//   성경·주석·원어·사전·찬미가 자료 → bethlehem · 주소록 .json → mr_hymnal · 구역 이름 폴더(praise/…)는 그 구역 그대로
 //   PDF·epub 은 「참고도서 고르기」와 같은 판정으로 걸러 스캔본은 보내지 않는다
 //   어느 구역인지 모르는 음원은 한 번 묻는다(찬양 · 설교·오디오북 · 성경 오디오 · 보내지 않음)
 //
-//   node tools/send-tojesus/send-to-tojesus.mjs <파일·폴더 …> [--to <tojesus 폴더>] [--audio praise|audiosermon|audiobible|skip] [--replace|--keep] [--open]
+//   node tools/send-tojesus/send-to-tojesus.mjs <파일·폴더 …> [--to <tojesus 폴더>] [--audio praise|a_sermon|a_bible|a_books|skip] [--replace|--keep] [--open]
 //     --to      보낼 tojesus. 없으면 찾아서(외장 디스크·SD카드의 tojesus, ~/tojesus) 하나면 그것, 여럿이면 묻는다
 //     --audio   모르는 음원을 둘 구역. 없으면 묻는다
 //     --replace 같은 이름의 다른 파일을 바꾼다 / --keep 두고 건너뛴다. 없으면 묻는다(크기가 같으면 늘 건너뜀)
@@ -21,9 +21,10 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { judgePdf, judgeEpub, loadAppScript } from "../ref-picker/judge.mjs";
 
-const VERSION = "1.0.0";
-const D = loadAppScript("js/dataset-import.js", "DatasetImport");
-const AUDIO_AREAS = { praise: "찬양 앨범(praise)", audiosermon: "설교·오디오북(audiosermon)", audiobible: "성경 오디오(audiobible)" };
+const VERSION = "1.1.0";
+// 구역 이름은 앱과 같은 곳(js/tj-areas.js)에서 — v6.14.0 새 이름(a_bible · e_books · a_books · a_sermon · mr_hymnal)
+const D = loadAppScript("js/dataset-import.js", "DatasetImport", { TjAreas: loadAppScript("js/tj-areas.js", "TjAreas") });
+const AUDIO_AREAS = { praise: "찬양 앨범(praise)", a_sermon: "오디오 설교(a_sermon)", a_bible: "오디오 성경(a_bible)", a_books: "오디오북(a_books)" };
 
 // ── 묻기 — 맥 기본 대화창(osascript). 못 띄우면 null(정해진 기본값으로 간다) ──
 const q = (s) => `"${String(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
@@ -78,7 +79,7 @@ async function main(argv) {
   const val = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
   const flags = new Set(args.filter(a => a.startsWith("--")));
   const inputs = args.filter((a, i) => !a.startsWith("--") && !["--to", "--audio"].includes(args[i - 1])).map(a => path.resolve(a));
-  if (!inputs.length) { console.log(`tojesus로 보내기 v${VERSION}\n사용: send-to-tojesus.mjs <파일·폴더 …> [--to <tojesus>] [--audio praise|audiosermon|audiobible|skip] [--replace|--keep] [--open]`); return 2; }
+  if (!inputs.length) { console.log(`tojesus로 보내기 v${VERSION}\n사용: send-to-tojesus.mjs <파일·폴더 …> [--to <tojesus>] [--audio praise|a_sermon|a_bible|a_books|skip] [--replace|--keep] [--open]`); return 2; }
 
   // 1) 보낼 tojesus
   let to = val("--to");
@@ -152,7 +153,7 @@ async function main(argv) {
 
   // 5) 보고
   const byArea = {};
-  send.filter(it => !sameSet.has(it) && !(clashSet.has(it) && !replace)).forEach(it => { const a = it.dest.split("/").slice(0, it.dest.startsWith("ebooks/") ? 2 : 1).join("/"); byArea[a] = (byArea[a] || 0) + 1; });
+  send.filter(it => !sameSet.has(it) && !(clashSet.has(it) && !replace)).forEach(it => { const a = it.dest.split("/").slice(0, /^e_books\/(KR|EN|CN|JP|ID)\//.test(it.dest) ? 2 : 1).join("/"); byArea[a] = (byArea[a] || 0) + 1; });
   console.log(`tojesus로 보내기 v${VERSION} — ${to}`);
   Object.entries(byArea).forEach(([a, n]) => console.log(`  ${a}/ ← ${n}개`));
   if (same.length) console.log(`  이미 같은 파일 ${same.length}개 — 건너뜀`);

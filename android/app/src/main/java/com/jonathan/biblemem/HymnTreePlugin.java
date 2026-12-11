@@ -188,7 +188,7 @@ public class HymnTreePlugin extends Plugin {
     }
 
     /** tojesus 자료 폴더 안의 한 칸을 이 자리로 삼는다 — 폴더를 따로 고르지 않는다.
-     *  { slot, uri: tojesus 연결의 tree, root: tojesus 폴더의 문서 id, sub: "sdahymnal" 같은 칸 }
+     *  { slot, uri: tojesus 연결의 tree, root: tojesus 폴더의 문서 id, sub: "mr_hymnal" 같은 칸 }
      *  권한은 TojesusFolder 가 이미 붙들고 있다(앱 전체가 함께 쓴다). */
     @PluginMethod
     public void adopt(PluginCall call) {

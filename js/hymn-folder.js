@@ -5,9 +5,9 @@
 // 성경 자료(.bdb)를 따로 넣어 쓰듯, 음원도 기기의 폴더 하나를 정해 두고
 // 거기서 읽는다. 앱을 새로 깔아도 폴더는 남으므로 다시 받을 일이 없다.
 //
-// 기본 자리는 tojesus/sdahymnal/ (v5.26 부터 — 🔄 재등록이 HymnTree.adopt 로 넘겨받는다).
+// 기본 자리는 tojesus/mr_hymnal/ (옛 이름 sdahymnal 도, v6.14.0) (v5.26 부터 — 🔄 재등록이 HymnTree.adopt 로 넘겨받는다).
 // 아래 「문서(Documents)/항상예수께로_찬미/」 는 그 전의 정해진 자리 — 폴더를 못 고르는 옛 판만 아직 읽는다.
-// 폴더 생김새 —  tojesus/sdahymnal/  (옛: 문서(Documents)/항상예수께로_찬미/)
+// 폴더 생김새 —  tojesus/mr_hymnal/ (옛 이름 sdahymnal 도, v6.14.0)  (옛: 문서(Documents)/항상예수께로_찬미/)
 //   ├ 연합회/          … 출처별로 나눠 담을 수 있다
 //   │   ├ 반주/   … 사람 목소리 없는 MR
 //   │   │   ├ 001.mp3

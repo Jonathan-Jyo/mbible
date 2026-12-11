@@ -8,7 +8,7 @@ const store = {};
 const ctx = { window: {}, console, TextDecoder,
   localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } },
   BdbStore: { has: async () => true } };
-vm.runInNewContext(fs.readFileSync(new URL("../js/dataset-import.js", import.meta.url), "utf8") + "\n;globalThis.__x = DatasetImport;", ctx);
+vm.runInNewContext(fs.readFileSync(new URL("../js/tj-areas.js", import.meta.url), "utf8") + "\n" + fs.readFileSync(new URL("../js/dataset-import.js", import.meta.url), "utf8") + "\n;globalThis.__x = DatasetImport;", ctx);
 const D = ctx.__x;
 
 test("날짜가 같아도 바꾸는 방식의 판 기록이 없는 PDF·epub 은 다시 들인다 · 다른 자료는 그대로 건너뛴다", async () => {

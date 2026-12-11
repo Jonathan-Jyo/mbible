@@ -47,7 +47,7 @@
     bar.className = "dp-toolbar";
     bar.style.display = "flex";
     bar.innerHTML = [
-      '<button class="dp-btn dp-btn-conc" onclick="DeskPanels.openConcordancePanel()" title="Ctrl+G">📖 원어 콘코던스</button>',
+      '<button class="dp-btn dp-btn-conc" onclick="DeskPanels.openConcordancePanel()" title="Ctrl+G" style="display:none">📖 원어 콘코던스</button>',
       '<button class="dp-btn" onclick="DeskPanels.saveLayoutPrompt()" title="창 설정 저장 (Ctrl+Shift+S)">💾</button>',
       '<button class="dp-btn" onclick="DeskPanels.toggleLayoutMenu()" title="창 설정 불러오기 (Ctrl+Shift+O)">📂</button>',
     ].join("");
@@ -392,7 +392,20 @@
   }
 
   // ── 콘코던스 패널 열기 (토글) ──
+  // 원어 자료가 있나(v6.14.0 대표 원칙 「폴더에 없는 자료는 기능 단추를 보이지 않는다」) — 원어 성경(org:)·원어사전(dct:)
+  const feat = { org: false, dct: false };
+  async function checkFeatures() {
+    let list = [];
+    try { list = await BdbStore.list(); } catch (e) { /* 없는 것으로 */ }
+    feat.org = list.some(x => x.id.startsWith("org:"));
+    feat.dct = list.some(x => x.id.startsWith("dct:"));
+    const b = document.querySelector("#dp-toolbar .dp-btn-conc");
+    if (b) b.style.display = feat.org ? "" : "none";
+    try { if (window.desktopFeatures) window.desktopFeatures({ org: feat.org, dict: feat.org || feat.dct }); } catch (e) { /* 메뉴는 그대로 */ }
+  }
+  const noOrg = () => { if (typeof showToast === "function") showToast("원어 자료가 없습니다 — tojesus/bethlehem 에 원어 성경(.sdb)을 넣고 재등록하세요"); };
   function openConcordancePanel() {
+    if (!feat.org) { noOrg(); return; }
     const existing = [...panels, ...bottomPanels].find(p => p.type === "concordance");
     if (existing) {
       // 토글: 이미 열려 있으면 닫고 원래 화면으로 복원
@@ -521,6 +534,7 @@
     let html = "";
     for (const name of Object.keys(data.layouts)) {
       if (!data.layouts[name] || !data.layouts[name].read) continue;
+      if (!feat.org && (data.layouts[name].conc || data.layouts[name].read.orgMode)) continue;   // 원어 자료가 없으면 원어 배치도 숨긴다
       const cls = name === data.lastUsed ? " active" : "";
       const esc = String(name).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
       const js = String(name).replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -600,6 +614,7 @@
     });
   }
   function openDictOnly() {
+    if (!feat.org && !feat.dct) { noOrg(); return; }
     const p = openDictPanel();
     const b = getDictBody();
     if (p && b && !b.innerHTML.trim()) b.innerHTML = '<div style="color:var(--dim);font-size:13px">원어 단어(스트롱코드)를 누르면 여기에 원어사전이 나옵니다.</div>';
@@ -608,6 +623,7 @@
   // ── 초기화 ──
   function init() {
     injectToolbar();
+    checkFeatures();
     initVDrag();
     initHDrag();
     initKeyboard();

@@ -104,7 +104,7 @@ function wireIpc() {
     "openRead", "readNext", "closeRead", "addFileLinks", "removeFileLink", "listFileLinks",
     "addFolderLink", "removeFolderLink", "listFolderLinks",
     "praiseWriteBegin", "praiseWriteChunk", "praiseWriteEnd", "praiseWriteAbort",
-    "pickZip", "zipList", "zipExtract", "cancelExtract", "deleteDoc", "praiseCopy", "attachMigrate", "praiseDropPart", "moveFile"];
+    "pickZip", "zipList", "zipExtract", "cancelExtract", "deleteDoc", "praiseCopy", "attachMigrate", "praiseDropPart", "moveFile", "renameDir", "dropEmptyDir"];
   // 둘째 인자 = 부른 화면 — 그 화면이 바뀌거나 닫히면 열어 둔 조각 읽기·쓰기를 닫는다(releaseOwner)
   for (const m of TJ_METHODS) ipcMain.handle("tj:" + m, (e, o) => tj[m](o || {}, e.sender.id));
   ipcMain.handle("tj:pick", async () => {
@@ -132,9 +132,9 @@ function wireIpc() {
   });
   ipcMain.handle("tj:pickFolderLink", async (_e, o) => {
     const target = (o && o.target) || "";
-    const labels = { bethlehem: "성경(베들레헴)", audiobible: "성경 오디오", ebooks: "예언의신·참고도서",
-      audioegw: "예언의신 오디오", sdahymnal: "찬미가 반주·찬양", praise: "찬양 앨범",
-      audiosermon: "설교·오디오북", attach: "기록 첨부" };
+    const labels = { bethlehem: "성경(베들레헴)", a_bible: "오디오 성경", e_books: "화잇저서·참고도서",
+      a_books: "오디오북", mr_hymnal: "반주용 찬미가", praise: "찬양 앨범",
+      a_sermon: "오디오 설교", attach: "기록 첨부" };
     const label = labels[target] || target;
     if (mainWin && !mainWin.isDestroyed()) { mainWin.show(); mainWin.focus(); }
     const r = await dialog.showOpenDialog(mainWin, {
@@ -179,6 +179,12 @@ function wireIpc() {
     for (const w of BrowserWindow.getAllWindows()) if (w !== engineWin && !w.isDestroyed()) w.webContents.send("bg:state", st);
   });
   ipcMain.handle("app:exit", () => { setImmediate(() => app.quit()); return {}; });
+  ipcMain.on("app:features", (_e, f) => {
+    const next = { org: !!(f && f.org), dict: !!(f && f.dict) };
+    if (next.org === _menuFeat.org && next.dict === _menuFeat.dict) return;
+    _menuFeat = next;
+    buildMenu();
+  });
   ipcMain.on("app:progress", (_e, ratio) => {
     if (mainWin && !mainWin.isDestroyed()) mainWin.setProgressBar(ratio < 0 ? -1 : ratio);
   });
@@ -328,6 +334,8 @@ function hasTojesusHelp() {
 let _menuHelp = null;   // 지난번 메뉴를 만들 때 도움말이 있었나 — 바뀌었을 때만 다시 만든다
 function refreshMenu() { if (hasTojesusHelp() !== _menuHelp) buildMenu(); }
 
+// 자료가 있는 기능 — 성경읽기 화면이 알려 준다(v6.14.0 대표 원칙). 처음에는 보이게 두었다가 없으면 숨긴다
+let _menuFeat = { org: true, dict: true };
 function buildMenu() {
   const isMac = process.platform === "darwin";
   const help = _menuHelp = hasTojesusHelp();
@@ -360,9 +368,9 @@ function buildMenu() {
       { role: "toggleDevTools", label: "개발자 도구", accelerator: "Alt+CommandOrControl+I", visible: false }
     ] },
     { label: "도구", submenu: [
-      { label: "📖 원어 성구 콘코던스", accelerator: "CmdOrCtrl+G", click: () => onReader("open-concordance") },
-      { type: "separator" },
-      { label: "원어사전", accelerator: "CmdOrCtrl+Shift+G", click: () => onReader("open-strong-dict") },
+      { label: "📖 원어 성구 콘코던스", accelerator: "CmdOrCtrl+G", click: () => onReader("open-concordance"), visible: _menuFeat.org },
+      { type: "separator", visible: _menuFeat.org || _menuFeat.dict },
+      { label: "원어사전", accelerator: "CmdOrCtrl+Shift+G", click: () => onReader("open-strong-dict"), visible: _menuFeat.dict },
       { label: "역본대조", accelerator: "CmdOrCtrl+P", click: () => onReader("open-parallel") },
       { type: "separator" },
       { label: "검색", accelerator: "CmdOrCtrl+F", click: () => onReader("open-search") }

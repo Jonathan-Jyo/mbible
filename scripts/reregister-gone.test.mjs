@@ -11,7 +11,7 @@ function fakeStorage(init) {
 function load(ls, has) {
   const ctx = { window: {}, console, localStorage: ls, TextDecoder, module: { exports: {} },
                 BdbStore: { has: async () => has } };
-  vm.runInNewContext(fs.readFileSync(new URL("../js/dataset-import.js", import.meta.url), "utf8") + "\n;globalThis.__x = DatasetImport;", ctx);
+  vm.runInNewContext(fs.readFileSync(new URL("../js/tj-areas.js", import.meta.url), "utf8") + "\n" + fs.readFileSync(new URL("../js/dataset-import.js", import.meta.url), "utf8") + "\n;globalThis.__x = DatasetImport;", ctx);
   return ctx.__x;
 }
 const plain = (x) => JSON.parse(JSON.stringify(x));

@@ -319,8 +319,8 @@
           <a href="reader.html" class="splash-choice splash-choice--read" data-hubkey="read">
             <span class="splash-choice-ico">📖</span>성경읽기
           </a>
-          <!-- tojesus 폴더의 성경·예언의신·설교 오디오를 그 자리에서 듣는다. 브라우저에서도 보이고, 누르면 「앱에서 됩니다」 -->
-          <a href="listen.html" class="splash-choice splash-choice--listen" id="hub-listen" data-hubkey="listen">
+          <!-- tojesus 폴더의 성경·오디오북·설교 오디오를 그 자리에서 듣는다. 오디오가 있을 때만 보인다(v6.14.0 대표 원칙 — 아래 스크립트) -->
+          <a href="listen.html" class="splash-choice splash-choice--listen" id="hub-listen" data-hubkey="listen" style="display:none">
             <span class="splash-choice-ico">👂</span>말씀듣기
           </a>
           <a href="key.html" class="splash-choice splash-choice--mem" data-hubkey="memo">
@@ -533,6 +533,7 @@
   <script src="js/bdb-store.js?v=9"></script>
   <script src="js/hymn-source.js?v=1"></script>
   <script src="js/broken-name.js?v=1"></script>
+  <script src="js/tj-areas.js?v=1"></script>
   <script src="js/dataset-import.js?v=18"></script>
   <script src="js/epub-rdb.js?v=2"></script>
   <script src="js/pdf-rdb.js?v=3"></script>
@@ -942,22 +943,37 @@
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
     }
+    // 👂 말씀듣기 — tojesus 에 오디오(a_bible·a_books·a_sermon, 옛 이름 폴더도)가 있을 때만 보인다(v6.14.0 대표 원칙
+    //   「폴더에 없는 자료는 기능 단추를 보이지 않는다」). 지난 재등록 요약으로 정하고(요약이 없을 때만 폴더를 훑는다),
+    //   여기서 재등록을 마치면 다시 정한다(tj-summary).
+    //   브라우저(웹)·소형폰 판처럼 폴더를 읽지 못하는 곳에서는 늘 숨는다
+    (function () {
+      var btn = document.getElementById("hub-listen");
+      var P = window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform() && Capacitor.Plugins && Capacitor.Plugins.TojesusFolder;
+      if (!btn || !P || window.MINI_EDITION) return;
+      var show = function (on) { btn.style.display = on ? "" : "none"; };
+      var AREAS = ["a_bible", "a_books", "a_sermon"];
+      // 지난 재등록 요약으로 정한다 — 앱을 열 때마다 큰 오디오 폴더를 훑지 않게(요약이 없을 때만 훑는다)
+      var fromSummary = function () { var c = TjAreas.audioCounts(); if (c) show(AREAS.some(function (k) { return c[k] > 0; })); return !!c; };
+      window.addEventListener("tj-summary", fromSummary);
+      if (fromSummary()) return;
+      var AUDIO_EXT = /\.(mp3|m4a|m4b|aac|ogg|opus|wav|flac)$/i;
+      P.status().then(function (st) {
+        if (!st.linked || !st.ok) { show(false); return; }
+        var i = 0;
+        (function next() {
+          if (i >= AREAS.length) { show(false); return; }
+          TjAreas.scanArea(P, AREAS[i++]).then(function (fs) {
+            if (fs.some(function (f) { return AUDIO_EXT.test(f.path); })) show(true); else next();
+          }).catch(next);
+        })();
+      }).catch(function () { /* 요약대로 둔다 */ });
+    })();
     if (window.DESKTOP_EDITION) {
       var _e1 = document.getElementById("desc-welcome-info");
       if (_e1) _e1.textContent = "기록이 이 컴퓨터에만 저장된다는 안내입니다. 처음 한 번만 뜹니다. 끄면 다시 뜨지 않고, 다시 켜면 다음에 앱을 열 때 한 번 더 뜹니다.";
       var _e2 = document.getElementById("desc-dictation-info");
       if (_e2) _e2.innerHTML = "말한 소리를 글로 바꾸는 일은 이 앱이 아니라 운영체제의 음성 인식이 합니다. 윈도우에서는 소리가 마이크로소프트 서버를 거칠 수 있습니다. 기도 내용이 바깥을 거치는 것이 꺼려지면 끄세요. 끄면 🎙 단추가 어디에도 나타나지 않습니다.";
-      // 말씀듣기 탭 — tojesus 에 오디오 자료가 없으면 숨긴다
-      (function () {
-        var P = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.TojesusFolder;
-        if (!P) return;
-        var AUDIO_EXT = /\.(mp3|m4a|aac|ogg|wav|opus|flac)$/i;
-        P.status().then(function (st) {
-          if (!st.linked || !st.ok) { document.getElementById("hub-listen").hidden = true; return; }
-          var check = function (sub) { return P.scan({ sub: sub }).then(function (r) { return (r.files || []).some(function (f) { return AUDIO_EXT.test(f.path); }); }).catch(function () { return false; }); };
-          check("audiobible").then(function (has) { if (has) return; return check("audioegw"); }).then(function (has) { if (!has) document.getElementById("hub-listen").hidden = true; });
-        }).catch(function () {});
-      })();
     }
   </script>
 </body>

@@ -4,7 +4,7 @@
 // · 전략: 네트워크 우선(성공 시 캐시 갱신) → 오프라인이면 캐시 폴백
 // · 내비게이션(html)과 sw.js 자신은 HTTP 캐시까지 우회(no-store)해 항상 최신 확인
 // ============================================================================
-const APP_VER = "2026-11-26a";            // ← 배포 때마다 갱신
+const APP_VER = "2026-12-11a";            // ← 배포 때마다 갱신
 const CACHE_NAME = "bible-apps-" + APP_VER;
 const DATA_CACHE = "bible-data-v3";   // 불변 자산(성경 JSON·lib) — 버전 갱신에도 유지. v3: 성경을 역본별로 나눔(v6.11.0) — 옛 합본 40MB 는 지워진다
                                       // ※ 성경 JSON 내용이 바뀌면(역본 추가 등) 반드시 이 번호를 올릴 것
@@ -32,6 +32,7 @@ const SHELL_FILES = [
   "./js/hymn-source.js",
   "./js/hymn-folder.js",
   "./js/tojesus-folder.js",
+  "./js/tj-areas.js",
   "./js/tj-audio.js",
   "./js/reader-listen.js",
   "./js/listen-app.js",

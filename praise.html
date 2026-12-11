@@ -700,7 +700,7 @@
   <nav class="tabbar">
     <button data-tab="today"><span class="ico">🌅</span>오늘의 찬양</button>
     <button data-tab="lib"><span class="ico">🎵</span>찬양 서재</button>
-    <button class="no-mini" data-tab="hymnal"><span class="ico">📖</span>찬미가</button>
+    <button class="no-mini" data-tab="hymnal" hidden><span class="ico">📖</span>찬미가</button>
     <!-- 알람은 앱(APK)에서만 울리므로 단추도 앱에서만 보인다(js/praise-app.js 가 hidden 을 푼다) -->
     <button id="alarm-btn" type="button" hidden><span class="ico">⏰</span>찬양 알람</button>
     <button data-tab="cal"><span class="ico">📅</span>달력</button>
@@ -922,7 +922,7 @@
       <div id="set-tojesus-box" hidden>
         <button class="folder-add alt" id="set-tojesus-btn" style="width:100%;border-color:var(--gold);color:var(--gold)">📂 tojesus 자료 폴더 — 한곳에서 등록</button>
         <div style="font-size:var(--fs-note);color:var(--dim);line-height:1.5;margin:4px 0 10px">
-          찬미가 반주(<b>sdahymnal</b>)와 찬양 앨범(<b>praise</b>)을 tojesus 폴더에 두면 첫화면 ⚙ 설정 › 파일관리 › <b>🔄 재등록</b>
+          찬미가 반주(<b>mr_hymnal</b>)와 찬양 앨범(<b>praise</b>)을 tojesus 폴더에 두면 첫화면 ⚙ 설정 › 파일관리 › <b>🔄 재등록</b>
           한 번으로 연결되고 담깁니다. 아래는 다른 폴더에서 따로 담을 때 씁니다.</div>
       </div>
       <!-- 위치 등록 · 모으기 (v5.30.0, js/praise-places.js) — 안드로이드 앱에서만 -->
