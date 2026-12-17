@@ -675,8 +675,12 @@
     const pl = PraiseRename.plan(PraiseStore.srcOf(it).path, input);
     if (!pl.ok) { if (pl.why !== "same") alert(PraiseRename.message(pl.why)); return; }
     if (playlist[playIdx] === id) closePlayer();                 // 듣고 있는 파일 — 멈춘 뒤 바꾼다
+    const oldPath = PraiseStore.srcOf(it).path;
     const r = await PraiseRename.run(it, input);
     if (!r.ok) { alert(PraiseRename.message(r.why)); return; }
+    // 재등록의 「이미 담은 곡」 목록도 새 이름으로 — 그대로 두면 다음 재등록이 이 곡을 「새 곡」으로 센다
+    const done = PraiseRename.followDone([..._tojesusDone], oldPath, r.path);
+    _tojesusDone.clear(); done.forEach(p => _tojesusDone.add(p)); _saveTojesusDone();
     toast(`파일 이름을 바꿨습니다 — ${r.path.split("/").pop()}`);
     openDetail(id); render();
   }

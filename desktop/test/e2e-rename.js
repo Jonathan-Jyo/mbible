@@ -6,6 +6,7 @@
 //   ① 매일찬양 ?collect=tojesus → 담기 → tj 곡 하나
 //   ② 찬양 서재에서 곡을 눌러 상세 창 → 「✏ 파일 이름」 단추가 보인다
 //   ③ 새 이름 「주 품에」(prompt 를 바꿔 끼움) → 디스크의 파일 이름이 바뀌고 곡 기록(src.path)이 따라가며 새 주소로 들린다
+//   ④ 다시 재등록 → 새 곡 0 · 없어진 곡 0 (「이미 담은 곡」 목록도 새 이름으로)
 // ─────────────────────────────────────────────────────────────────────
 const fs = require("node:fs");
 const path = require("node:path");
@@ -35,8 +36,14 @@ module.exports = async function e2e({ app, mainWin, tj, dir }) {
     const url = await js(`PraiseSrc.getURL(${JSON.stringify(id)})`);
     const head = await js(`fetch(${JSON.stringify(url)}, { headers: { Range: "bytes=0-9" } }).then(r => r.status)`);
     const where = await js("(document.querySelector('.d-where') || {}).textContent || ''");
-    out.steps.after = { after, onDisk, url, head, where, alerts: await js("window.__alerts || []") };
-    out.ok = !!(btn && after === "앨범/주 품에.mp3" && onDisk.length === 1 && onDisk[0] === "주 품에.mp3" && head === 206 && where.includes("주 품에.mp3"));
+    const done = await js("JSON.parse(localStorage.getItem('bible-praise-tojesus-done') || '[]')");
+    out.steps.after = { after, onDisk, url, head, where, done, alerts: await js("window.__alerts || []") };
+    // ④ 다시 재등록 — 이름을 바꾼 곡을 「새 곡」으로 세지 않는다(재등록의 「이미 담은 곡」 목록이 따라갔다)
+    await mainWin.loadURL("app://local/index.html"); await sleep(1500); await stub();
+    const again = await js("Tojesus.reregister().then(r => JSON.parse(JSON.stringify(r.praise)))");
+    out.steps.again = again;
+    out.ok = !!(btn && after === "앨범/주 품에.mp3" && onDisk.length === 1 && onDisk[0] === "주 품에.mp3" && head === 206 && where.includes("주 품에.mp3") &&
+      done.includes("앨범/주 품에.mp3") && !done.includes("앨범/01 주 품에.mp3") && again && again.fresh === 0 && again.gone === 0);
   } catch (e) {
     out.ok = false; out.error = String(e && e.stack || e);
   }

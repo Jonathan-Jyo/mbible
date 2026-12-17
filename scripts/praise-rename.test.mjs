@@ -106,6 +106,23 @@ test("run — tojesus 밖 곡(app · link)은 부르지 않는다", async () => 
   assert.equal(called, false);
 });
 
+test("followDone — 재등록의 「이미 담은 곡」 목록에서 옛 경로를 빼고 새 경로를 넣는다", () => {
+  const { R } = load();
+  assert.deepEqual(plain(R.followDone(["앨범/01 주 품에.mp3", "앨범/b.mp3"], "앨범/01 주 품에.mp3", "앨범/주 품에.mp3")), ["앨범/b.mp3", "앨범/주 품에.mp3"]);
+  assert.deepEqual(plain(R.followDone(["앨범/SONG.mp3"], "앨범/song.mp3", "앨범/Song.mp3")), ["앨범/Song.mp3"]);      // 대소문자 무관
+  assert.deepEqual(plain(R.followDone(["앨범/b.mp3"], "앨범/a.mp3", "앨범/c.mp3")), ["앨범/b.mp3"]);              // 담지 않은 곡이면 그대로
+  assert.deepEqual(plain(R.followDone(null, "a", "b")), []);
+  const nfd = "앨범/주.mp3".normalize("NFD");
+  assert.deepEqual(plain(R.followDone([nfd], "앨범/주.mp3", "앨범/새.mp3")), ["앨범/새.mp3"]);                    // 자모 분리 모양도
+});
+
+test("화면 — 이름을 바꾸면 담은 곡 목록도 고친다", () => {
+  const app = read("js/praise-app.js");
+  const fn = app.slice(app.indexOf("async function renameAudioFile"), app.indexOf("function closeDetail"));
+  assert.match(fn, /PraiseRename\.followDone\(/);
+  assert.match(fn, /_saveTojesusDone\(\)/);
+});
+
 test("message — 까닭마다 사람 말이 있다", () => {
   const { R } = load();
   for (const w of ["empty", "dot", "badChar", "badName", "tooLong", "same", "exists", "missing", "noTj"]) assert.ok(!R.message(w).startsWith("파일 이름을 바꾸지 못했습니다"), w);

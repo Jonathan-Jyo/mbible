@@ -10,6 +10,8 @@
 //   PraiseRename.plan(path, input)  { ok, name, path } · { ok:false, why } — 입력(확장자 없이)을 새 파일 이름으로
 //   PraiseRename.run(item, input)   파일을 바꾸고 곡 기록을 고친다 → { ok, path } · { ok:false, why }
 //   PraiseRename.message(why)       까닭을 사람 말로
+//   PraiseRename.followDone(list, oldPath, newPath)   재등록의 「이미 담은 곡」 목록(bible-praise-tojesus-done)을 새 이름으로
+//                                   — 고치지 않으면 다음 재등록이 바꾼 곡을 「새 곡」으로 센다(에뮬레이터 시험에서 찾음)
 // ============================================================================
 const PraiseRename = (() => {
   const AREA = "praise/";
@@ -84,5 +86,12 @@ const PraiseRename = (() => {
     follow(s.path, got);
     return { ok: true, path: got };
   }
-  return { can, split, plan, run, message };
+  // 옛 경로는 대소문자·자모 모양과 상관없이 뺀다(재등록이 견주는 방식과 같다) → 새 배열
+  const key = (p) => String(p || "").normalize("NFC").toLowerCase();
+  function followDone(list, oldPath, newPath) {
+    const arr = Array.isArray(list) ? list : [];
+    if (!arr.some(p => key(p) === key(oldPath))) return arr.slice();
+    return arr.filter(p => key(p) !== key(oldPath) && p !== newPath).concat(newPath);
+  }
+  return { can, split, plan, run, message, followDone };
 })();
