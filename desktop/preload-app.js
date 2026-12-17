@@ -16,7 +16,7 @@ const TJ = ["status", "findDefault", "forget", "scan", "ensureDirs", "allFilesSt
   "pickFolderLink", "addFolderLink", "removeFolderLink", "listFolderLinks",
   "importPick", "importCopy", "importStop",
   "praiseWriteBegin", "praiseWriteChunk", "praiseWriteEnd", "praiseWriteAbort",
-  "pickZip", "zipList", "zipExtract", "cancelExtract", "deleteDoc", "praiseCopy", "attachMigrate", "praiseDropPart", "moveFile", "renameDir", "dropEmptyDir"];
+  "pickZip", "zipList", "zipExtract", "cancelExtract", "deleteDoc", "praiseCopy", "attachMigrate", "praiseDropPart", "moveFile", "renameFile", "renameDir", "dropEmptyDir"];
 const HT = ["adopt", "saved", "forget", "list", "uri", "pick", "read", "openRead", "readNext", "closeRead"];
 
 const TojesusFolder = Object.fromEntries(TJ.map(m => [m, call("tj:" + m)]));

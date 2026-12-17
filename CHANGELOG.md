@@ -4,6 +4,13 @@
 규칙은 `주.부.수정` — 새 기능은 부, 고침은 수정을 올린다. 가벼운 판(light)은 같은 날 같은 몫만큼 함께 올린다.
 아래 5.9.0 이전은 커밋 기록에서 옮겨 적었다.
 
+## v6.16.0 · light v3.63.0 · mini v4.48.0 — 2026-12-17
+대표 요청 — **매일찬양 곡의 음원 파일 이름 바꾸기**
+- 곡 상세 창의 「곡이 사는 곳」 줄 옆 **✏ 파일 이름** — tojesus/praise 의 음원 파일 이름을 실제로 바꾼다(확장자 그대로 · 같은 폴더 안에서만 · 같은 이름이 있으면 덮어쓰지 않는다). 곡에 적힌 자리(`src.path`)가 새 이름을 따라가 곡 목록·즐겨듣기·들은 기록이 이어진다. 앱 안의 곡 제목은 그대로
+- 앱 안에 담긴 곡·📍 등록 위치 곡·웹 판에는 단추를 보이지 않는다(새 `js/praise-rename.js`)
+- 안드로이드 `TojesusFolder.renameFile({ rel, name })` 새로 — 파일 길(renameTo, 대소문자만 바꿀 때는 임시 이름을 거친다)·SAF 길(renameDocument) 둘 다. 맥·윈도우도 같은 이름(desktop/lib/tojesus.js · preload · main 허용 목록)
+- 시험: `scripts/praise-rename.test.mjs` 10줄(저장소 155) · 데스크톱 단위 4줄(80) · 맥 실물 시험 `DESKTOP_E2E_CASE=rename`(서재 → 상세 → ✏ → 디스크 이름·곡 기록·재생 206)
+
 ## v6.15.1 · light v3.62.1 · mini v4.47.1 — 2026-12-11
 - 재등록이 tojesus 맨 위의 `help.html`(도움말, v6.1.0)을 「읽지 않은 파일」로 알리던 것 — 안내 파일(00_읽어주세요.md · tojesus.json)처럼 말하지 않는다. 다른 칸에 둔 html 은 예전처럼 알린다(js/dataset-import.js looseKind)
 - 시험: test:ebooks 에 두 줄 · 저장소 145

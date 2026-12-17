@@ -30,6 +30,8 @@ package com.jonathan.biblemem;
 //   attachMigrate()             옛 첨부 폴더 문서(Documents)/항상예수께로 → tojesus/attach 로 옮기기 (v5.33.0)
 //   moveFile({ from, to })      tojesus 안에서 제자리로 옮기기(A1, v6.5.0) — 이름 그대로, 자리에 이미 있으면 두기
 //                               → { ok } · { ok:false, why: "exists" | "missing" | 까닭 }
+//   renameFile({ rel, name })   파일 이름 바꾸기 — 같은 폴더 안에서만(v6.16.0 — 매일찬양 곡의 음원 파일 이름)
+//                               → { ok, rel: 새 경로 } · { ok:false, why: "badName" | "missing" | "exists"(덮어쓰지 않음) | 까닭 }
 //   renameDir({ from, to })     맨 위 구역 폴더 이름 바꾸기(v6.14.0 — audiobible → a_bible 등). 새 이름 폴더가
 //                               파일 없이 비어 있으면 지우고 바꾼다 → { ok } · { ok:false, why: "exists" | "missing" | 까닭 }
 //   dropEmptyDir({ rel })       파일이 하나도 없는 폴더 지우기(빈 하위 칸까지) → { ok } · { ok:false, why: "notEmpty" | "missing" }
@@ -1199,6 +1201,88 @@ public class TojesusFolderPlugin extends Plugin {
         boolean gone = false;
         try { gone = DocumentsContract.deleteDocument(cr(), src); } catch (Exception ignored) { /* 원본이 남으면 다음 재등록 때 다시 묻는다 */ }
         return gone ? new JSObject().put("ok", true) : new JSObject().put("ok", true).put("left", true);
+    }
+
+    // ── 파일 이름 바꾸기(v6.16.0 대표 요청 — 매일찬양 곡의 음원 파일 이름) ──────────
+    // 같은 폴더 안에서 이름만 바꾼다. 같은 이름이 이미 있으면 덮어쓰지 않고 { ok:false, why:"exists" }.
+    // 파일 길은 renameTo(대소문자만 바꿀 때는 임시 이름을 거친다 — 내장 저장소가 대소문자를 가리지 않는 기기),
+    // SAF 길은 renameDocument. 제공자가 이름을 고쳐 붙이면(겹침 등) 실제 붙은 이름으로 새 경로를 돌려준다.
+    @PluginMethod
+    public void renameFile(PluginCall call) {
+        String rel = call.getString("rel"), name = call.getString("name");
+        if (!TojesusLink.safeRel(rel)) { call.reject("경로가 올바르지 않습니다"); return; }
+        if (!okLeaf(name)) { call.resolve(new JSObject().put("ok", false).put("why", "badName")); return; }
+        new Thread(() -> {
+            try {
+                int sl = rel.lastIndexOf('/');
+                String dirRel = sl < 0 ? "" : rel.substring(0, sl), leaf = rel.substring(sl + 1);
+                String newRel = dirRel.isEmpty() ? name : dirRel + "/" + name;
+                if (leaf.equals(name)) { call.resolve(new JSObject().put("ok", true).put("rel", newRel)); return; }
+                File fr = fileRoot();
+                if (fr != null) {
+                    if (!TojesusLink.canWrite(getContext(), fr)) { call.reject(READ_ONLY_MSG, "READ_ONLY"); return; }
+                    File a = TojesusLink.child(fr, rel), b = TojesusLink.child(fr, newRel);
+                    if (!a.isFile()) { call.resolve(new JSObject().put("ok", false).put("why", "missing")); return; }
+                    boolean caseOnly = leaf.equalsIgnoreCase(name);
+                    // 대소문자만 다를 때 — 대소문자를 가리는 저장소에 그 이름의 다른 파일이 따로 있으면 덮어쓰지 않는다
+                    String[] here = caseOnly && a.getParentFile() != null ? a.getParentFile().list() : null;
+                    boolean twin = here != null && java.util.Arrays.asList(here).contains(name);
+                    if ((b.exists() && !caseOnly) || twin) { call.resolve(new JSObject().put("ok", false).put("why", "exists")); return; }
+                    boolean ok;
+                    if (caseOnly) {
+                        File t = new File(a.getParentFile(), name + ".rename-part");
+                        ok = !t.exists() && a.renameTo(t);
+                        if (ok && !t.renameTo(b)) {
+                            ok = false;
+                            if (!t.renameTo(a)) { /* 임시 이름으로 남았다 — 다음 재등록 때 새 곡으로 보인다 */ }
+                        }
+                    } else ok = a.renameTo(b);
+                    call.resolve(ok ? new JSObject().put("ok", true).put("rel", newRel)
+                                    : new JSObject().put("ok", false).put("why", "이름을 바꾸지 못했습니다"));
+                    return;
+                }
+                Uri tree = TojesusLink.pickedTree(getContext());
+                String root = rootId();
+                if (tree == null || root == null) throw new IOException("tojesus 폴더가 연결되어 있지 않습니다");
+                String dirId = root;
+                if (!dirRel.isEmpty()) for (String seg : dirRel.split("/")) {
+                    String[] k = childrenQuiet(tree, dirId).get(seg);
+                    if (k == null || !MIME_DIR.equals(k[1])) { call.resolve(new JSObject().put("ok", false).put("why", "missing")); return; }
+                    dirId = k[0];
+                }
+                Map<String, String[]> kids = childrenQuiet(tree, dirId);
+                String[] a = kids.get(leaf);
+                if (a == null || MIME_DIR.equals(a[1])) { call.resolve(new JSObject().put("ok", false).put("why", "missing")); return; }
+                for (String k : kids.keySet()) {
+                    if (k.equals(leaf)) continue;
+                    if (k.equals(name) || k.equalsIgnoreCase(name) && !leaf.equalsIgnoreCase(name)) {
+                        call.resolve(new JSObject().put("ok", false).put("why", "exists")); return;
+                    }
+                }
+                Uri done = DocumentsContract.renameDocument(cr(), DocumentsContract.buildDocumentUriUsingTree(tree, a[0]), name);
+                if (done == null) { call.resolve(new JSObject().put("ok", false).put("why", "이름을 바꾸지 못했습니다")); return; }
+                String got = name;                                              // 제공자가 실제로 붙인 이름
+                for (Map.Entry<String, String[]> e : childrenQuiet(tree, dirId).entrySet()) {
+                    if (e.getValue()[0].equals(DocumentsContract.getDocumentId(done))) { got = e.getKey(); break; }
+                }
+                call.resolve(new JSObject().put("ok", true).put("rel", dirRel.isEmpty() ? got : dirRel + "/" + got));
+            } catch (NoLink e) {
+                call.reject(e.getMessage());
+            } catch (Exception e) {
+                call.resolve(new JSObject().put("ok", false).put("why", String.valueOf(e.getMessage())));
+            }
+        }).start();
+    }
+
+    /** 새 파일 이름으로 쓸 수 있나 — 폴더 구분·FAT(SD카드)에서 못 쓰는 글자·숨은 이름·너무 긴 이름은 안 된다(데스크톱과 같다) */
+    static boolean okLeaf(String n) {
+        if (n == null || n.isEmpty() || !n.trim().equals(n) || n.startsWith(".")) return false;
+        if (n.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 255) return false;
+        for (int i = 0; i < n.length(); i++) {
+            char c = n.charAt(i);
+            if (c < 0x20 || "\\/?:*\"<>|".indexOf(c) >= 0) return false;
+        }
+        return true;
     }
 
     // ── 구역 폴더 이름 바꾸기(v6.14.0) ─────────────────────────────────────
