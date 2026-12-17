@@ -23,6 +23,7 @@ const SHELL_FILES = [
   "./js/id3.js",
   "./js/praise-store.js",
   "./js/praise-places.js",
+  "./js/praise-rename.js",
   "./js/boot-guard.js",
   "./js/praise-app.js",
   "./js/bg-play.js",

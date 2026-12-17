@@ -140,3 +140,43 @@ test("moveFile 은 tojesus 밖 경로를 거절한다", async () => {
   const r = await T.moveFile({ from: "없음.bdb", to: "bethlehem/없음.bdb" });
   assert.equal(r.ok, false); assert.equal(r.why, "missing");
 });
+
+// v6.16.0 — 매일찬양 곡의 음원 파일 이름 바꾸기: 같은 폴더 안에서만, 덮어쓰지 않는다
+test("renameFile 은 같은 폴더 안에서 이름만 바꾸고 새 경로를 돌려준다", async () => {
+  await T.findDefault({});
+  const dir = path.join(TJ(), "praise", "앨범");
+  fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, "01 주 품에.mp3"), "소리");
+  const r = await T.renameFile({ rel: "praise/앨범/01 주 품에.mp3", name: "주 품에.mp3" });
+  assert.deepEqual(r, { ok: true, rel: "praise/앨범/주 품에.mp3" });
+  assert.equal(fs.existsSync(path.join(dir, "01 주 품에.mp3")), false);
+  assert.equal(fs.readFileSync(path.join(dir, "주 품에.mp3"), "utf8"), "소리");
+});
+test("renameFile 은 같은 이름이 있으면 덮어쓰지 않는다", async () => {
+  await T.findDefault({});
+  const dir = path.join(TJ(), "praise", "앨범");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "a.mp3"), "가"); fs.writeFileSync(path.join(dir, "b.mp3"), "나");
+  const r = await T.renameFile({ rel: "praise/앨범/a.mp3", name: "b.mp3" });
+  assert.equal(r.ok, false); assert.equal(r.why, "exists");
+  assert.equal(fs.readFileSync(path.join(dir, "b.mp3"), "utf8"), "나");
+  assert.equal(fs.existsSync(path.join(dir, "a.mp3")), true);
+});
+test("renameFile 은 쓸 수 없는 이름·없는 파일·밖 경로를 거절한다", async () => {
+  await T.findDefault({});
+  const dir = path.join(TJ(), "praise");
+  fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, "a.mp3"), "가");
+  for (const name of ["", " a.mp3", ".숨김.mp3", "x/y.mp3", "x\\y.mp3", "a?.mp3", "a:b.mp3"]) {
+    assert.equal((await T.renameFile({ rel: "praise/a.mp3", name })).why, "badName", name);
+  }
+  assert.equal((await T.renameFile({ rel: "praise/없음.mp3", name: "b.mp3" })).why, "missing");
+  await assert.rejects(T.renameFile({ rel: "../a.mp3", name: "b.mp3" }));
+  assert.equal(fs.existsSync(path.join(dir, "a.mp3")), true);
+});
+test("renameFile 은 대소문자만 바꾸는 것도 된다", async () => {
+  await T.findDefault({});
+  const dir = path.join(TJ(), "praise");
+  fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, "song.mp3"), "가");
+  const r = await T.renameFile({ rel: "praise/song.mp3", name: "Song.mp3" });
+  assert.equal(r.ok, true);
+  assert.ok(fs.readdirSync(dir).includes("Song.mp3"));
+});

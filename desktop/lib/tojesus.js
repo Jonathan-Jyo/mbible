@@ -28,6 +28,9 @@ const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch (e) { 
 const isFile = (p) => { try { return fs.statSync(p).isFile(); } catch (e) { return false; } };
 const fatSafe = (rel) => String(rel).replace(/[?:*"<>|\u0000-\u001f]/g, "_");
 const reject = (msg) => Promise.reject(new Error(msg));
+// 새 파일 이름으로 쓸 수 있나 — 폴더 구분·FAT(SD카드)에서 못 쓰는 글자·숨은 이름(.)·너무 긴 이름은 안 된다(안드로이드와 같다)
+const okLeaf = (n) => typeof n === "string" && n.trim() === n && n.length > 0 && Buffer.byteLength(n) <= 255 &&
+  !n.startsWith(".") && !/[\\/?:*"<>|\u0000-\u001f]/.test(n);
 
 function canWrite(dir) {
   try { fs.accessSync(dir, fs.constants.W_OK); return true; } catch (e) { return false; }
@@ -473,6 +476,32 @@ function createTojesus({ store, candidates }) {
     } catch (e) { return { ok: false, why: (e && e.message) || String(e) }; }
   }
 
+  // ── 파일 이름 바꾸기(v6.16.0 — 매일찬양 곡의 음원 파일 이름, 같은 폴더 안에서만) ──
+  //   { rel, name }: tojesus 안 파일 경로와 새 파일 이름(폴더 없이) → { ok, rel: 새 경로 }
+  //   · { ok:false, why: "badName"(쓸 수 없는 글자·빈 이름) | "missing" | "exists"(같은 이름이 이미 있다 — 덮어쓰지 않는다) | 까닭 }
+  //   대소문자만 바꾸는 것(맥 디스크는 대소문자를 가리지 않는다)은 같은 파일이므로 그대로 바꾼다
+  async function renameFile(o = {}) {
+    const name = String(o.name || "").normalize("NFC");
+    if (!okLeaf(name)) return { ok: false, why: "badName" };
+    let src = inside(o.rel);
+    if (!isFile(src)) {                                  // 맥에서 옮긴 자모 분리(NFD) 이름
+      const real = await resolveNfc(need(), String(o.rel).split("/"));
+      if (real && isFile(real)) src = real; else return { ok: false, why: "missing" };
+    }
+    const segs = String(o.rel).split("/");
+    const rel = [...segs.slice(0, -1), name].join("/");
+    const dst = path.join(path.dirname(src), name);
+    if (path.basename(src) === name) return { ok: true, rel };
+    try {
+      if (fs.existsSync(dst)) {
+        const a = fs.statSync(src), b = fs.statSync(dst);
+        if (a.ino !== b.ino || a.dev !== b.dev) return { ok: false, why: "exists" };
+      }
+      await fsp.rename(src, dst);
+      return { ok: true, rel };
+    } catch (e) { return { ok: false, why: (e && e.message) || String(e) }; }
+  }
+
   // ── 구역 폴더 이름 바꾸기(v6.14.0 — audiobible → a_bible 등, 재등록이 묻고 부른다) ──
   //   { from, to }: 맨 위 폴더 이름 → { ok } · { ok:false, why: "missing" | "exists"(새 이름에 파일이 있다 — 파일마다 옮긴다) | 까닭 }
   //   새 이름 폴더가 비어 있으면(파일 없이 빈 칸만) 지우고 바꾼다
@@ -521,7 +550,7 @@ function createTojesus({ store, candidates }) {
 
   const notHere = () => reject(NOT_HERE);
   return {
-    moveFile, renameDir, dropEmptyDir,
+    moveFile, renameFile, renameDir, dropEmptyDir,
     importWalk, importFiles, importCopy, importStop,
     dir, link, releaseOwner,
     status, findDefault, forget, scan, ensureDirs,

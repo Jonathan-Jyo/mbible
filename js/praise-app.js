@@ -634,7 +634,9 @@
     // 유튜브: 앱 안 임베드 + 앱으로 열기 버튼 (둘 다)
     const ytId = PraiseStore.youtubeId(it.youtube);
     const src = PraiseStore.srcOf(it);
-    $("#d-meta").insertAdjacentHTML("beforeend", `<div class="d-where">${_whereLabel(it)}</div>`);
+    $("#d-meta").insertAdjacentHTML("beforeend", `<div class="d-where">${_whereLabel(it)}` +
+      // 파일 이름 바꾸기(v6.16.0) — tojesus/praise 곡이고 원본이 있을 때만(바꿀 수 없는 곡에는 단추를 보이지 않는다)
+      (it.hasAudio && PraiseRename.can(it) ? ` <button class="btn-ghost d-rename" id="d-rename">✏ 파일 이름</button>` : "") + `</div>`);
     $("#d-media").innerHTML =
       (!it.hasAudio && src.at !== "app" ? `<div class="d-gone">🚫 원본 파일이 없습니다 — ${src.at === "link"
         ? `옮겼거나 지운 것 같습니다.<br><button class="btn-ghost" id="d-relocate">📍 위치 다시 찾기</button>`
@@ -654,6 +656,8 @@
     $("#detail-overlay").dataset.id = id;
     showSheet("detail-overlay");
 
+    const rn = $("#d-rename");
+    if (rn) rn.addEventListener("click", () => renameAudioFile(id));
     const rl = $("#d-relocate");
     if (rl) rl.addEventListener("click", () => PraisePlaces.relocate(src.loc).then(ok => { if (ok) { closeDetail(); render(); } }));
     const dp = $("#d-play");
@@ -662,6 +666,21 @@
     if (dr) dr.addEventListener("click", () => { cycleMode(); dr.textContent = `${_mode().ico} ${_mode().label}`; });
     if (ytId) PraiseStore.logListen(id);   // 임베드를 연 것도 들은 기록으로
   }
+  // ── 음원 파일 이름 바꾸기(v6.16.0) — tojesus/praise 의 파일을 실제로 바꾸고 곡 기록이 따라간다 ──
+  async function renameAudioFile(id) {
+    const it = _byId(id); if (!it) return;
+    const cur = PraiseRename.split(PraiseStore.srcOf(it).path);
+    const input = prompt(`새 파일 이름을 적어 주세요 (확장자 ${cur.ext || "없음"} 은 그대로 둡니다)\n\n지금: ${cur.base}${cur.ext}`, cur.base);
+    if (input == null) return;                                   // 그만둠
+    const pl = PraiseRename.plan(PraiseStore.srcOf(it).path, input);
+    if (!pl.ok) { if (pl.why !== "same") alert(PraiseRename.message(pl.why)); return; }
+    if (playlist[playIdx] === id) closePlayer();                 // 듣고 있는 파일 — 멈춘 뒤 바꾼다
+    const r = await PraiseRename.run(it, input);
+    if (!r.ok) { alert(PraiseRename.message(r.why)); return; }
+    toast(`파일 이름을 바꿨습니다 — ${r.path.split("/").pop()}`);
+    openDetail(id); render();
+  }
+
   function closeDetail() { $("#detail-overlay").classList.remove("show"); $("#d-media").innerHTML = ""; }
 
   // 음원 파일을 캐시에 기록해 네이티브 공유시트(카톡 등)로 — APK 전용
