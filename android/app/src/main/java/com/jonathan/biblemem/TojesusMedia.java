@@ -112,7 +112,7 @@ final class TojesusMedia {
             if (partial) h.put("Content-Range", "bytes " + start + "-" + end + "/" + size);
             // 중간부터 달라는 요청(재생 중 이어 받기)은 남긴다 — 끊김과 맞춰 보려고. 진단 화면 「앱 로그」가 이 이름표는 모두 보인다
             if (start > 0) android.util.Log.i(TAG, "이어 주기 " + start + "-" + end + "/" + size + " · " + rel);
-            InputStream body = len >= 0 ? new Bounded(fis, len) : fis;
+            InputStream body = len >= 0 ? new Bounded(fis, len, start) : fis;
             return new WebResourceResponse(mime(rel.toString()), null, partial ? 206 : 200, partial ? "Partial Content" : "OK", h, body);
         } catch (Exception e) {
             if (pfd != null) { try { pfd.close(); } catch (IOException ignored) { /* 닫기 실패는 할 일이 없다 */ } }
@@ -153,10 +153,13 @@ final class TojesusMedia {
     /** 범위만큼만 읽게 막는 통로 */
     private static final class Bounded extends FilterInputStream {
         private long left;
+        private final long start;
+        private boolean fresh = true;   // 아직 아무것도 읽거나 건너뛰지 않았다
 
-        Bounded(InputStream in, long len) { super(in); left = len; }
+        Bounded(InputStream in, long len, long start) { super(in); left = len; this.start = start; }
 
         @Override public int read() throws IOException {
+            fresh = false;
             if (left <= 0) return -1;
             int c = super.read();
             if (c >= 0) left--;
@@ -164,6 +167,7 @@ final class TojesusMedia {
         }
 
         @Override public int read(byte[] b, int off, int len) throws IOException {
+            fresh = false;
             if (left <= 0) return -1;
             int n;
             try { n = super.read(b, off, (int) Math.min(len, left)); }
@@ -172,9 +176,19 @@ final class TojesusMedia {
             return n;
         }
 
-        @Override public int available() throws IOException { return (int) Math.min(super.available(), left); }
+        // WebView(적어도 134·159)는 Range 요청이면 스스로도 범위를 적용한다 — available() 로 크기를 재고 시작 자리만큼 skip() 한다
+        //   (v6.16.0, 2026-12-17 에뮬레이터 실측). 우리는 이미 시작 자리로 옮겨 두었으므로 그대로 두면 「크기 1024 에서
+        //   5000 번째부터」가 되어 net::ERR_FAILED — 중간에서 시작하는 요청이 모두 실패해 긴 음원이 16MB 근처에서 끊기고
+        //   (시대의 소망 15장) 이어 듣기·건너뛰기도 막혔다. 그래서 처음에는 「파일 처음부터 잰 크기」를 알려 주고, 시작 자리만큼의
+        //   skip 은 건넌 척만 한다. 스스로 범위를 적용하지 않는 옛 WebView 는 이 둘을 부르지 않으므로 예전처럼 동작한다
+        @Override public int available() throws IOException {
+            if (fresh && start > 0) return (int) Math.min(Integer.MAX_VALUE, start + left);
+            return (int) Math.min(super.available(), left);
+        }
 
         @Override public long skip(long n) throws IOException {
+            if (fresh && start > 0 && n == start) { fresh = false; return n; }
+            fresh = false;
             long k = super.skip(Math.min(n, left));
             if (k > 0) left -= k;
             return k;
