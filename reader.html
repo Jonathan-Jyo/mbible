@@ -851,9 +851,18 @@
   .toast { position: fixed; left: 50%; bottom: 140px; transform: translateX(-50%); background: rgba(0,0,0,0.88); color: #fff; font-size: 13px; padding: 10px 18px; border-radius: 999px; z-index: 70; opacity: 0; transition: opacity 0.25s; pointer-events: none; }
   .toast.show { opacity: 1; }
   /* 자동 스크롤 중 표시(v6.2.0) — 오른쪽 아래 작은 띠 */
-  .auto-scroll-badge { position: fixed; right: 16px; bottom: 86px; z-index: 69; font-size: 12.5px; padding: 6px 12px;
-    border-radius: 999px; background: var(--bg2); color: var(--gold); border: 1px solid var(--gold); box-shadow: 0 2px 8px rgba(0,0,0,0.15); pointer-events: none; }
+  /* v6.17.0 — 손가락으로도: 띠가 [− 느리게] [⏸ 6/11] [+ 빠르게] 조절 띠가 된다(앱에는 키보드가 없다) */
+  .auto-scroll-badge { position: fixed; right: 16px; bottom: 86px; z-index: 69; font-size: 12.5px; padding: 4px;
+    display: flex; align-items: center; gap: 4px;
+    border-radius: 999px; background: var(--bg2); color: var(--gold); border: 1px solid var(--gold); box-shadow: 0 2px 8px rgba(0,0,0,0.15); }
   .auto-scroll-badge[hidden] { display: none; }
+  .auto-scroll-badge button { min-width: 44px; min-height: 40px; padding: 0 12px; border: none; border-radius: 999px;
+    background: transparent; color: var(--gold); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+  .auto-scroll-badge button:active { background: color-mix(in srgb, var(--gold) 22%, transparent); }
+  .auto-scroll-badge button:disabled { opacity: 0.35; }
+  .auto-scroll-badge .as-mid { border: 1px solid color-mix(in srgb, var(--gold) 45%, transparent); }
+  .auto-scroll-badge .as-keys { padding: 0 8px 0 2px; color: var(--dim); font-size: 11.5px; white-space: nowrap; }
+  .font-step .auto-btn.on { color: var(--gold); border-color: var(--gold); }
 </style>
 <script>if(window.DESKTOP_EDITION){document.write('<link rel="stylesheet" href="css/desktop-panels.css">')}</script>
 </head>
@@ -874,9 +883,10 @@
 <!-- 읽는 자리에서 곧바로 글자 크기 — 본문 위 오른쪽에 떠 있다.
      설정과 **같은 값**을 쓴다(따로 기억하지 않는다). 두 군데가 각자 기억하면
      어느 것이 진짜인지 사람이 헷갈린다 — 형제앱(gdh)의 판단을 그대로 따랐다. -->
-<div class="font-step" id="font-step" role="group" aria-label="글자 크기">
+<div class="font-step" id="font-step" role="group" aria-label="글자 크기 · 자동 스크롤">
   <button type="button" onclick="adjFont(-2)" aria-label="글자 작게">가−</button>
   <button type="button" onclick="adjFont(2)" aria-label="글자 크게">가+</button>
+  <button type="button" class="auto-btn" onclick="autoScrollToggle()" aria-label="자동 스크롤" title="자동 스크롤 (키보드 S)">⏬</button>
 </div>
 <main id="reader"><div class="loading">불러오는 중…</div></main>
 
@@ -1246,9 +1256,10 @@
     <div class="sheet-head">
       <button class="cmt-back" id="egw-back" onclick="openEgwShelf()" style="display:none">◀</button>
       <span class="sheet-title" id="egw-title" style="flex:1">참고도서</span>
-      <span class="font-step font-step-inline" aria-label="글자 크기">
+      <span class="font-step font-step-inline" aria-label="글자 크기 · 자동 스크롤">
         <button type="button" onclick="adjFont(-2)" aria-label="글자 작게">가−</button>
         <button type="button" onclick="adjFont(2)" aria-label="글자 크게">가+</button>
+        <button type="button" class="auto-btn" onclick="autoScrollToggle()" aria-label="자동 스크롤" title="자동 스크롤 (키보드 S)">⏬</button>
       </span>
       <button class="egw-nav-btn" id="egw-hl" onclick="toggleHlPalette()" title="형광펜">🖍</button>
       <button class="egw-nav-btn listen-btn" id="egw-listen" onclick="listenEgw()" title="이 장 듣기 (tojesus 오디오북 a_books)">👂</button>
@@ -6858,15 +6869,21 @@ function saveVerse() {
 }
 let _toastTimer = null;
 // ═══════════════════════════════════════════
-// 자동 스크롤(본문이 천천히 위로 올라감) — 키보드 단축키 (v6.2.0 대표 요청)
-//   S 시작·멈춤(시작은 늘 가운데 표준 속도) · A 느리게 · D 빠르게
+// 자동 스크롤(본문이 천천히 위로 올라감) — 키보드 단축키 (v6.2.0 대표 요청) · 손가락으로도 (v6.17.0 대표 요청)
+//   키보드: S 시작·멈춤(시작은 늘 가운데 표준 속도) · A 느리게 · D 빠르게
 //   한영 구분 없이 — 글자(e.key)가 아니라 키 자리(e.code = KeyS·KeyA·KeyD)로 받고, 한글 자판 글자(ㄴ·ㅁ·ㅇ)도 받는다
-//   글 쓰는 칸·Ctrl/⌘/Alt 조합에서는 쓰지 않는다. 장 끝에 닿으면 멈춘다
+//   글 쓰는 칸·Ctrl/⌘/Alt 조합에서는 쓰지 않는다. 장(쪽) 끝에 닿으면 멈춘다
+//   손가락: 「가− 가+」 옆 ⏬ 로 시작 · 도는 동안 오른쪽 아래 띠가 [− 느리게] [⏸ 6/11] [+ 빠르게]
+//   화잇 저서 창이 열려 있으면 그 창을 스크롤한다 · 도는 동안 화면이 꺼지지 않게 한다(Wake Lock — 되는 곳만)
 // ═══════════════════════════════════════════
 const AUTO_SPEEDS = [6, 9, 13, 18, 24, 31, 40, 52, 68, 90, 120];   // 초당 픽셀 — 11단
 const AUTO_MID = 5;                                                  // 시작은 가운데(6단, 31px/s)
-const _auto = { on: false, lv: AUTO_MID, raf: 0, last: 0, acc: 0, el: null };
+const _auto = { on: false, lv: AUTO_MID, raf: 0, last: 0, acc: 0, el: null, egw: false, lock: null };
+const _autoKeyboard = () => !!window.DESKTOP_EDITION || !!(window.matchMedia && matchMedia("(hover: hover) and (pointer: fine)").matches);
+const _egwOpen = () => { const o = document.getElementById("egw-overlay"); return !!(o && o.classList.contains("show")); };
 function _autoScroller() {
+  // 화잇 저서 창이 열려 있으면 그 창의 본문 칸
+  if (_egwOpen()) { const eb = document.getElementById("egw-body"); if (eb) return eb; }
   // 본문 칸(#reader)이 스크롤하지 않는 배치(데스크톱 패널 등)면 실제로 스크롤되는 바깥 칸을 찾는다
   let el = document.getElementById("reader");
   while (el && el !== document.body) {
@@ -6878,36 +6895,70 @@ function _autoScroller() {
 }
 function _autoBadge() {
   let b = document.getElementById("auto-scroll-badge");
-  if (!b) { b = document.createElement("div"); b.id = "auto-scroll-badge"; b.className = "auto-scroll-badge"; document.body.appendChild(b); }
+  if (!b) {
+    b = document.createElement("div"); b.id = "auto-scroll-badge"; b.className = "auto-scroll-badge";
+    b.setAttribute("role", "group"); b.setAttribute("aria-label", "자동 스크롤 조절");
+    b.innerHTML = '<button type="button" data-as="-1" aria-label="느리게">−</button>' +
+      '<button type="button" class="as-mid" data-as="0" aria-label="자동 스크롤 멈춤"></button>' +
+      '<button type="button" data-as="1" aria-label="빠르게">+</button><span class="as-keys"></span>';
+    b.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-as]"); if (!btn) return;
+      e.stopPropagation();
+      const k = +btn.dataset.as;
+      if (k === 0) autoScrollStop(); else autoScrollSpeed(k);
+    });
+    document.body.appendChild(b);
+  }
   b.hidden = !_auto.on;
-  b.textContent = `⏬ 자동 스크롤 ${_auto.lv + 1}/${AUTO_SPEEDS.length} · A 느리게 · D 빠르게 · S 멈춤`;
+  const [slow, mid, fast] = b.querySelectorAll("button");
+  mid.textContent = `⏸ ${_auto.lv + 1}/${AUTO_SPEEDS.length}`;
+  slow.disabled = _auto.lv <= 0; fast.disabled = _auto.lv >= AUTO_SPEEDS.length - 1;
+  b.querySelector(".as-keys").textContent = _autoKeyboard() ? "A · D · S" : "";
+  document.querySelectorAll(".font-step .auto-btn").forEach(x => x.classList.toggle("on", _auto.on));
 }
+// 화면 켜 두기 — 자동 스크롤 동안만. 지원하지 않는 곳(옛 WebView 등)은 조용히 넘어간다
+async function _autoWake(on) {
+  try {
+    if (on && !_auto.lock && navigator.wakeLock && document.visibilityState === "visible") {
+      _auto.lock = await navigator.wakeLock.request("screen");
+      _auto.lock.addEventListener("release", () => { _auto.lock = null; });
+    } else if (!on && _auto.lock) { const l = _auto.lock; _auto.lock = null; await l.release(); }
+  } catch (e) { _auto.lock = null; }
+}
+document.addEventListener("visibilitychange", () => { if (_auto.on && document.visibilityState === "visible") _autoWake(true); });
 function _autoStep(t) {
   if (!_auto.on) return;
   const dt = _auto.last ? Math.min(0.1, (t - _auto.last) / 1000) : 0;   // 창이 가려졌다 돌아와도 한꺼번에 뛰지 않게
   _auto.last = t;
-  const el = _auto.el && _auto.el.isConnected ? _auto.el : (_auto.el = _autoScroller());
+  // 화잇 저서 창을 열거나 닫으면 스크롤할 칸이 바뀐다
+  if (_egwOpen() !== _auto.egw || !(_auto.el && _auto.el.isConnected)) { _auto.egw = _egwOpen(); _auto.el = _autoScroller(); _auto.acc = 0; }
+  const el = _auto.el;
   _auto.acc += AUTO_SPEEDS[_auto.lv] * dt;
   const px = Math.floor(_auto.acc);
   if (px >= 1) {
     _auto.acc -= px;
     const before = el.scrollTop;
     el.scrollTop = before + px;
-    if (el.scrollTop <= before && el.scrollTop + el.clientHeight >= el.scrollHeight - 2) { autoScrollStop("장 끝 — 자동 스크롤을 멈췄습니다"); return; }
+    if (el.scrollTop <= before && el.scrollTop + el.clientHeight >= el.scrollHeight - 2) {
+      autoScrollStop(_auto.egw ? "쪽 끝 — 자동 스크롤을 멈췄습니다" : "장 끝 — 자동 스크롤을 멈췄습니다"); return;
+    }
   }
   _auto.raf = requestAnimationFrame(_autoStep);
 }
 function autoScrollStart() {
-  _auto.on = true; _auto.lv = AUTO_MID; _auto.last = 0; _auto.acc = 0; _auto.el = _autoScroller();
+  _auto.on = true; _auto.lv = AUTO_MID; _auto.last = 0; _auto.acc = 0; _auto.egw = _egwOpen(); _auto.el = _autoScroller();
   cancelAnimationFrame(_auto.raf); _auto.raf = requestAnimationFrame(_autoStep);
-  _autoBadge(); showToast(`⏬ 자동 스크롤 시작 (${_auto.lv + 1}단) — A 느리게 · D 빠르게 · S 멈춤`);
+  _autoBadge(); _autoWake(true);
+  showToast(_autoKeyboard() ? `⏬ 자동 스크롤 시작 (${_auto.lv + 1}단) — A 느리게 · D 빠르게 · S 멈춤`
+                            : `⏬ 자동 스크롤 시작 (${_auto.lv + 1}단) — 오른쪽 아래 − 느리게 · + 빠르게 · ⏸ 멈춤`);
 }
 function autoScrollStop(msg) {
-  _auto.on = false; cancelAnimationFrame(_auto.raf); _autoBadge();
+  _auto.on = false; cancelAnimationFrame(_auto.raf); _autoBadge(); _autoWake(false);
   showToast(msg || "⏸ 자동 스크롤 멈춤");
 }
+function autoScrollToggle() { _auto.on ? autoScrollStop() : autoScrollStart(); }
 function autoScrollSpeed(step) {
-  if (!_auto.on) { showToast("자동 스크롤이 멈춰 있습니다 — S 로 시작(가운데 속도)"); return; }
+  if (!_auto.on) { showToast(_autoKeyboard() ? "자동 스크롤이 멈춰 있습니다 — S 로 시작(가운데 속도)" : "자동 스크롤이 멈춰 있습니다 — ⏬ 로 시작"); return; }
   const lv = Math.max(0, Math.min(AUTO_SPEEDS.length - 1, _auto.lv + step));
   if (lv === _auto.lv) { showToast(step < 0 ? "가장 느린 속도입니다" : "가장 빠른 속도입니다"); return; }
   _auto.lv = lv; _autoBadge();
@@ -6923,7 +6974,7 @@ function _autoKeyOf(e) {
 document.addEventListener("keydown", (e) => {
   const k = _autoKeyOf(e); if (!k || e.repeat && k === "s") return;
   e.preventDefault();
-  if (k === "s") { _auto.on ? autoScrollStop() : autoScrollStart(); }
+  if (k === "s") autoScrollToggle();
   else autoScrollSpeed(k === "a" ? -1 : +1);
 });
 function showToast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); if (_toastTimer) clearTimeout(_toastTimer); _toastTimer = setTimeout(() => t.classList.remove("show"), 2000); }
