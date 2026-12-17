@@ -246,7 +246,7 @@ const PlayEngine = (() => {
       const id = ids[idx], err = audio.error;
       const at = audio.currentTime > 0 ? audio.currentTime : lastPos.id === id ? lastPos.sec : 0;
       // 듣던 중에 읽기가 끊겼으면 — 같은 곡을 끊긴 자리부터 다시(다음 곡으로 넘기지 않는다)
-      if (err && err.code === MEDIA_ERR_NETWORK && at > 0 && readRetryOk(id)) {
+      if (err && err.code === MEDIA_ERR_NETWORK && at > 0 && readRetryOk(id, at)) {
         PlayLog.add("retry", audio, id);
         loadCurrent(true, at);
         return;
@@ -266,11 +266,16 @@ const PlayEngine = (() => {
     // 마지막으로 들은 자리(오류가 나면 currentTime 이 0 이 되는 기기가 있어 따로 둔다)
     const lastPos = { id: null, sec: 0 };
     audio.addEventListener("timeupdate", () => { if (audio.currentTime > 0) { lastPos.id = ids[idx]; lastPos.sec = audio.currentTime; } });
-    const readRetry = { id: null, count: 0, at: 0 };
-    function readRetryOk(id) {
+    // 다시 받은 뒤 소리가 앞으로 나아갔으면(READ_RETRY_PROGRESS_SEC 넘게) 횟수를 처음부터 센다(v6.16.0) — 예전에는 33초마다
+    //   끊기며 나아가도 60초 안에 3번이면 다음 곡으로 넘겼다(시대의 소망 15장 → 16장, 12-17). 같은 자리에서 맴돌 때만 포기한다
+    const READ_RETRY_PROGRESS_SEC = 10;
+    const readRetry = { id: null, count: 0, at: 0, pos: 0 };
+    function readRetryOk(id, pos) {
       const now = Date.now();
-      if (readRetry.id !== id || now - readRetry.at > READ_RETRY_RESET_MS) { readRetry.id = id; readRetry.count = 0; }
-      readRetry.at = now;
+      if (readRetry.id !== id || now - readRetry.at > READ_RETRY_RESET_MS || pos - readRetry.pos > READ_RETRY_PROGRESS_SEC) {
+        readRetry.id = id; readRetry.count = 0;
+      }
+      readRetry.at = now; readRetry.pos = pos;
       return ++readRetry.count <= READ_RETRY_MAX;
     }
     let lastTime = 0;
