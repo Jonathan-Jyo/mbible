@@ -1259,7 +1259,20 @@ public class TojesusFolderPlugin extends Plugin {
                         call.resolve(new JSObject().put("ok", false).put("why", "exists")); return;
                     }
                 }
-                Uri done = DocumentsContract.renameDocument(cr(), DocumentsContract.buildDocumentUriUsingTree(tree, a[0]), name);
+                Uri src = DocumentsContract.buildDocumentUriUsingTree(tree, a[0]);
+                if (leaf.equalsIgnoreCase(name)) {
+                    // 대소문자만 다를 때 — 내장 저장소 제공자는 같은 이름으로 보고 「Song (1).mp3」처럼 고쳐 붙인다(에뮬레이터 시험).
+                    // 임시 이름을 한 번 거친다. 둘째 단계가 안 되면 원래 이름으로 되돌린다
+                    Uri mid = DocumentsContract.renameDocument(cr(), src, name + ".rename-part");
+                    if (mid == null) { call.resolve(new JSObject().put("ok", false).put("why", "이름을 바꾸지 못했습니다")); return; }
+                    src = mid;
+                }
+                Uri done;
+                try { done = DocumentsContract.renameDocument(cr(), src, name); }
+                catch (Exception e) { done = null; }
+                if (done == null && leaf.equalsIgnoreCase(name)) {
+                    try { DocumentsContract.renameDocument(cr(), src, leaf); } catch (Exception ignored) { /* 임시 이름으로 남았다 — 다음 재등록 때 새 곡으로 보인다 */ }
+                }
                 if (done == null) { call.resolve(new JSObject().put("ok", false).put("why", "이름을 바꾸지 못했습니다")); return; }
                 String got = name;                                              // 제공자가 실제로 붙인 이름
                 for (Map.Entry<String, String[]> e : childrenQuiet(tree, dirId).entrySet()) {
