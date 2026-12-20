@@ -200,6 +200,15 @@
       border-radius: 10px; padding: 10px 0; font-size: 13.5px; font-weight: 700; cursor: pointer;
     }
     .plan-quick button.on { border-color: var(--gold); color: var(--gold); }
+    /* 이번 주 일곱 날 — 폰 폭(360)에 한 줄로. 위에 요일, 아래에 날짜 */
+    .plan-week { gap: 4px; }
+    .plan-week button { min-width: 0; padding: 7px 0 6px; font-size: 13px; line-height: 1.25; display: flex; flex-direction: column; align-items: center; }
+    .plan-week button small { font-size: 10.5px; font-weight: 500; color: var(--dim); }
+    .plan-week button.on { background: rgba(201,168,76,0.16); }
+    .plan-week button.on small { color: var(--gold); }
+    .plan-week button.today { box-shadow: inset 0 -2px 0 var(--gold); }
+    .plan-week button:disabled { opacity: 0.35; cursor: default; }
+    #plan-save.is-on { background: var(--card); color: var(--gold); border: 1px solid var(--gold); }
     .sheet input[type="date"], .sheet input[type="time"] {
       width: 100%; background: var(--card); border: 1px solid var(--line);
       color: var(--text); border-radius: 10px; padding: 10px 12px; font-size: 15px; font-family: inherit;
@@ -434,10 +443,13 @@
     .hym-score { display: block; width: 100%; height: auto; transform-origin: 0 0; will-change: transform; -webkit-user-drag: none; pointer-events: none; }
     /* 악보를 볼 때는 본문 자리를 악보가 다 쓰고, 반주 패널만 아래에 떠 있는다 */
     .hym-full.is-score .hymd-body { overflow: hidden; padding: 0; }
-    .hym-full.is-score .hym-player {
+    /* 반주 패널은 가사·악보 어느 쪽에서나 아래에 떠 있다 — 보기를 바꿔도 같은 플레이어가 그 자리에서 이어진다(v6.18.0) */
+    .hym-full .hym-player {
       position: absolute; left: 10px; right: 10px; bottom: calc(10px + var(--safe-bottom));
       z-index: 10; margin: 0; box-shadow: 0 6px 20px rgba(0,0,0,0.28);
     }
+    /* 가사 끝이 패널에 가리지 않게 패널 높이만큼 아래 자리를 둔다(--hp-room 은 js/hymnal.js syncPlayerRoom) */
+    .hym-full:not(.is-score) .hym-detail { padding-bottom: calc(var(--hp-room, 90px) + var(--safe-bottom)); }
     /* 확대 단추 — 악보를 눌렀을 때만 잠깐 나타난다(반주 패널과 겹치지 않게) */
     .hym-zoom { position: fixed; right: 14px; bottom: calc(20px + var(--safe-bottom)); z-index: 330; display: flex; gap: 6px;
       opacity: 0; pointer-events: none; transform: translateY(6px);
@@ -790,12 +802,8 @@
       </div>
       <button class="btn-ghost w100" id="plan-alarm-link" style="margin-top:8px">⏰ 찬양 알람 설정</button>
       <label class="f-label">특정 날짜 새벽에 담기 <span style="font-size:var(--fs-hint)">(선택)</span></label>
-      <div class="plan-quick">
-        <button data-quick="0">오늘</button>
-        <button data-quick="1">내일</button>
-        <button data-quick="2">모레</button>
-        <button data-quick="sat">안식일</button>
-      </div>
+      <!-- 이번 주 일~안식일(v6.18.0 대표 요청) — js/praise-app.js renderPlanWeek 가 채운다. 지난 날은 흐리게, 담은 날은 금빛 -->
+      <div class="plan-quick plan-week" id="plan-week"></div>
       <label class="f-label">직접 날짜 선택</label>
       <input type="date" id="plan-date">
       <div id="plan-list" style="margin-top:10px"></div>

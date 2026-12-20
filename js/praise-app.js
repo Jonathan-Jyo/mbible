@@ -427,11 +427,6 @@
   // ── 🌙 예약 날짜 선택 시트 ────────────────────────────────────────────
   let _planTarget = null;
   const _dstr = (d) => { const p = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };   // 로컬 기준 (UTC 금지)
-  function _nextSaturday() {
-    const d = new Date();
-    d.setDate(d.getDate() + (((6 - d.getDay()) + 7) % 7 || 7));
-    return _dstr(d);
-  }
   function renderPlanChannels() {
     const it = _byId(_planTarget); if (!it) return;
     $("#plan-channels").innerHTML = PraiseStore.CHANNELS.map(ch =>
@@ -468,7 +463,34 @@
     renderPlanList();
     showSheet("plan-overlay");
   }
+  // 이번 주(일~안식일) 일곱 단추 — 누르면 그 날 새벽에 담고, 담긴 날을 다시 누르면 뺀다(v6.18.0 대표 요청).
+  //   지난 날은 누를 수 없다. 다른 주는 아래 「직접 날짜 선택」으로
+  const WEEK_NAMES = ["일", "월", "화", "수", "목", "금", "안식일"];
+  function renderPlanWeek() {
+    const box = $("#plan-week"); if (!box) return;
+    const plan = PraiseStore.plan(), today = new Date(), todayS = _dstr(today);
+    const sun = new Date(today.getFullYear(), today.getMonth(), today.getDate() - today.getDay());
+    box.innerHTML = WEEK_NAMES.map((name, i) => {
+      const d = new Date(sun.getFullYear(), sun.getMonth(), sun.getDate() + i), ds = _dstr(d);
+      const on = (plan[ds] || []).includes(_planTarget), past = ds < todayS;
+      return `<button type="button" data-date="${ds}" class="${on ? "on" : ""}${ds === todayS ? " today" : ""}"${past ? " disabled" : ""}`
+        + ` title="${ds.replace(/-/g, ".")}${on ? " — 담김(누르면 빼기)" : ""}"><b>${name}</b><small>${d.getMonth() + 1}/${d.getDate()}</small></button>`;
+    }).join("");
+    box.querySelectorAll("[data-date]").forEach(b => b.addEventListener("click", () => {
+      $("#plan-date").value = b.dataset.date;
+      planAdd(b.dataset.date);
+    }));
+  }
+  // 「이 날짜에 담기」 — 고른 날짜에 이미 담겨 있으면 「✓ 담김 · 이 날짜에서 빼기」로(누르면 빠진다)
+  function syncPlanSave() {
+    const btn = $("#plan-save"); if (!btn) return;
+    const ds = $("#plan-date").value, on = !!ds && (PraiseStore.plan()[ds] || []).includes(_planTarget);
+    btn.textContent = on ? "✓ 담김 · 이 날짜에서 빼기" : "이 날짜에 담기";
+    btn.classList.toggle("is-on", on);
+  }
   function renderPlanList() {
+    renderPlanWeek();
+    syncPlanSave();
     const plan = PraiseStore.plan();
     const dates = Object.keys(plan).filter(d => plan[d].includes(_planTarget)).sort();
     $("#plan-list").innerHTML = dates.length
@@ -1923,12 +1945,7 @@
     $("#chlist-play").addEventListener("click", () => playList(_keyIds(_chListKey), null, false));
     $("#chlist-shuf").addEventListener("click", () => playList(_keyIds(_chListKey), null, true));
     $("#plan-save").addEventListener("click", () => planAdd($("#plan-date").value));
-    document.querySelectorAll(".plan-quick button").forEach(b => b.addEventListener("click", () => {
-      const q = b.dataset.quick;
-      const d = q === "sat" ? _nextSaturday() : _dstr(new Date(Date.now() + (+q) * 86400000));
-      $("#plan-date").value = d;
-      planAdd(d);
-    }));
+    $("#plan-date").addEventListener("change", syncPlanSave);   // 날짜를 고르면 그 날에 담겼는지 단추가 알려 준다
     $("#del-list").addEventListener("click", delListOnly);
     $("#del-all").addEventListener("click", delAll);
     $("#del-cancel").addEventListener("click", () => $("#del-overlay").classList.remove("show"));

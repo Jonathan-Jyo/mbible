@@ -100,7 +100,7 @@ const Hymnal = (() => {
   function lastChapter() { const n = parseInt(readObj(LAST_BY_KEY)[bookKey()], 10); return n > 0 ? n : 0; }
   function saveLast(ch) { const o = Object.assign({}, readObj(LAST_BY_KEY)); o[bookKey()] = ch; writeObj(LAST_BY_KEY, o); }
 
-  // ── ★ 즐겨부르기 (v5.44.0) — { 장: 담은 때 } · 보기 순서는 담은 순서 / 가나다순 ──────────
+  // ── ★ 즐겨부르기 (v5.44.0) — { 장: 담은 때 } · 보기 순서는 담은 순서(최근이 위, v6.18.0) / 가나다순 ──────────
   const FAV_KEY = "bible-hymn-favs", FAV_SORT_KEY = "bible-hymn-fav-sort";
   function favs() { const o = readObj(FAV_BY_KEY)[bookKey()]; return o && typeof o === "object" && !Array.isArray(o) ? o : {}; }
   const isFav = (ch) => favs()[ch] != null;
@@ -193,7 +193,8 @@ const Hymnal = (() => {
       if (_favView) {
         const f = favs();
         rows = rows.filter(([c]) => f[c] != null);
-        rows.sort(favSort() === "name" ? (a, b) => _koCollator.compare(a[1] || "", b[1] || "") : (a, b) => (f[a[0]] - f[b[0]]) || (a[0] - b[0]));
+        // 「담은 순서」는 최근에 담은 곡이 맨 위(v6.18.0 대표 요청 — 예전에는 오래 담은 곡이 위였다)
+        rows.sort(favSort() === "name" ? (a, b) => _koCollator.compare(a[1] || "", b[1] || "") : (a, b) => (f[b[0]] - f[a[0]]) || (a[0] - b[0]));
         syncFavBar(Object.keys(f).length);
       }
       if (!rows.length) {
@@ -260,7 +261,10 @@ const Hymnal = (() => {
   }
 
   // ── 곡 보기 (가사 / 악보) — 전체 화면 ────────────────────────────────
-  async function show(chapter, mode) {
+  // opts.rebuild — 반주 플레이어를 새로 만든다(음원·반주/찬양을 바꾼 뒤). 그 밖에 같은 장에서 가사↔악보만 바꿀 때는
+  //   플레이어를 그대로 두어 듣던 소리가 이어진다(v6.18.0 대표 요청 — 예전에는 전환할 때마다 새 플레이어가 끊고 다시 떴다)
+  async function show(chapter, mode, opts) {
+    const samePlayer = !(opts && opts.rebuild) && chapter === _plCh;
     _cur = chapter;
     saveLast(chapter);
     _mode = mode || _mode || "lyrics";
@@ -288,13 +292,20 @@ const Hymnal = (() => {
 
       const content = isScore
         ? `<div class="hym-score-area" id="hym-score-wrap"><div class="hym-msg">악보 불러오는 중…</div></div>`
-        : `<div class="hym-lyrics">${sanitize(String(htext || ""))}</div>`;
-      // 악보를 볼 때는 반주 패널이 본문을 밀지 않도록 아래에 떠 있게 한다
-      body.innerHTML = isScore
-        ? `${content}${playerHtml(chapter)}`
-        : `<div class="hym-detail">${playerHtml(chapter)}${content}</div>`;
+        : `<div class="hym-detail"><div class="hym-lyrics">${sanitize(String(htext || ""))}</div></div>`;
+      // 반주 패널은 가사·악보 어느 쪽에서나 본문 아래에 떠 있다(본문을 밀지 않는다) — 같은 자리, 같은 플레이어
+      const keep = samePlayer ? body.querySelector(":scope > #hym-player") : null;
+      if (keep) {
+        // 플레이어는 옮기지도 떼지도 않는다 — 문서에서 떼면 브라우저가 소리를 멈춘다. 곁의 본문만 갈아 끼운다
+        [...body.children].forEach(el => { if (el !== keep) el.remove(); });
+        keep.insertAdjacentHTML("beforebegin", content);
+      } else {
+        body.innerHTML = `${content}${playerHtml(chapter)}`;
+        bindPlayer(chapter);
+        _plCh = chapter;
+      }
       body.scrollTop = 0;
-      bindPlayer(chapter);
+      syncPlayerRoom();
       document.querySelectorAll(".hym-zoom").forEach(el => el.remove());   // 곡을 넘길 때 쌓이지 않게
 
       if (isScore) {
@@ -358,6 +369,7 @@ const Hymnal = (() => {
     else document.querySelectorAll("#hym-body [data-fav]").forEach(b => { const on = isFav(+b.dataset.fav); b.classList.toggle("on", on); b.textContent = on ? "★" : "☆"; });
     unlockOrientation();
     stopPlayer();
+    _plCh = null;
     closeSourceSheet();
     _view = null;
     document.querySelectorAll(".hym-zoom").forEach(el => el.remove());
@@ -659,8 +671,14 @@ const Hymnal = (() => {
     } catch (e) {}
   }
 
-  // 지금 울리고 있는 반주 하나만 살려 둔다
-  let _pl = null;
+  // 지금 울리고 있는 반주 하나만 살려 둔다 · _plCh 는 그 플레이어가 그려진 장
+  let _pl = null, _plCh = null;
+  // 가사 아래쪽이 떠 있는 반주 패널에 가리지 않게 — 패널 높이만큼 본문 끝에 자리를 둔다(펼치고 접을 때마다)
+  function syncPlayerRoom() {
+    const body = $("#hymd-body"), p = document.querySelector("#hym-player");
+    if (!body) return;
+    body.style.setProperty("--hp-room", p ? (p.offsetHeight + 24) + "px" : "0px");
+  }
   function stopPlayer() { if (_pl) { try { _pl.destroy(); } catch (e) {} _pl = null; } }
 
   // 음정을 바꾸면 다른 파일로 갈아 끼운다 — 듣던 자리에서 이어지게
@@ -687,6 +705,7 @@ const Hymnal = (() => {
     HelpTip.init(box);
     // 반주 패널이 펼쳐지면 확대 단추는 물러난다 — 둘이 같은 자리에 겹친다
     box.addEventListener("toggle", () => {
+      syncPlayerRoom();
       if (box.open) hideZoom();
       // 가리는 높이가 달라졌다 — 악보가 그만큼 더(또는 덜) 올라가야 한다
       if (_view) requestAnimationFrame(() => _view.redraw());
@@ -740,7 +759,7 @@ const Hymnal = (() => {
       if (b.dataset.src !== undefined) HymnFolder.setPick(b.dataset.role, b.dataset.src);
       else HymnFolder.setRole(b.dataset.role);
       stopPlayer();
-      show(chapter, _mode).then(() => {
+      show(chapter, _mode, { rebuild: true }).then(() => {
         const nb = document.querySelector("#hym-player");
         if (nb && wasOpen) nb.open = true;      // 펼쳐 두었으면 그대로 둔다
       });
@@ -1010,7 +1029,7 @@ const Hymnal = (() => {
   // 음원이 바뀌면 시트와 플레이어를 함께 다시 그린다
   function refreshAfterSource() {
     renderSourceSheet();
-    if (_cur) show(_cur, _mode);
+    if (_cur) show(_cur, _mode, { rebuild: true });
   }
 
   // 파일 이름에서 곡 번호 뽑기 — "305.mp3", "305 주 예수.mp3", "hymn_305.m4a"
