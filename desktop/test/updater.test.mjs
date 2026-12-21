@@ -56,6 +56,22 @@ test("찾는 곳 — 구글 드라이브(내 드라이브) · 다운로드 · �
   assert.deepEqual(dirs, [extra, dl]);
 });
 
+// v6.22.5 — 최종본 자리(내 드라이브\클로드 최종본\항상예수께로)도 본다. 이전\ 은 보지 않는다(하위 폴더는 안 본다)
+test("찾는 곳 — 드라이브 맨 위와 클로드 최종본\\항상예수께로, 그 안의 새 판을 찾는다", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "atj-upd-rel-"));
+  const drive = path.join(root, "내 드라이브");
+  const rel = path.join(drive, "클로드 최종본", "항상예수께로");
+  fs.mkdirSync(path.join(rel, "이전"), { recursive: true });
+  const dirs = U.updateDirs({ home: root, downloads: path.join(root, "없음"), desktop: path.join(root, "없음"), driveRoots: [drive, path.join(root, "My Drive")] });
+  assert.deepEqual(dirs, [drive, rel]);
+  const big = Buffer.alloc(11 * 1048576);
+  fs.writeFileSync(path.join(rel, "항상예수께로-윈도우-6.22.5-x64.exe"), big);
+  fs.writeFileSync(path.join(rel, "이전", "항상예수께로-윈도우-9.0.0-x64.exe"), big);
+  const hit = await U.findUpdate(dirs, "6.17.0");
+  assert.equal(hit.version, "6.22.5");
+  assert.equal(hit.dir, rel);
+});
+
 test("설치 설정 — 같은 자리에 덮어 설치(바로가기·작업 표시줄 고정 유지)", () => {
   const pkg = require_("../package.json");
   assert.equal(pkg.build.nsis.allowToChangeInstallationDirectory, false);   // true 면 덮어 설치 때 바로가기를 지웠다 다시 만든다(고정 아이콘이 끊긴다)

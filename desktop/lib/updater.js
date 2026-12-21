@@ -1,7 +1,7 @@
 "use strict";
 // ─────────────────────────────────────────────────────────────────────
 // 윈도우 판 업데이트 — 새 판 설치 파일을 찾아 그 자리에 덮어 설치한다(v6.4.5 윈도우 전용 · 대표 요청: 아이콘 하나로 계속 쓰게)
-//   · 찾는 곳: 구글 드라이브(드라이브 문자\내 드라이브 · My Drive) 맨 위 · 다운로드 · 바탕화면 · tojesus 폴더 · 사람이 고른 폴더
+//   · 찾는 곳: 구글 드라이브(드라이브 문자\내 드라이브 · My Drive) 맨 위와 그 안 클로드 최종본\항상예수께로(v6.22.5) · 다운로드 · 바탕화면 · tojesus 폴더 · 사람이 고른 폴더
 //   · 찾는 이름: 항상예수께로-윈도우-<주.부.수정>-x64.exe — 지금 판보다 높은 것 가운데 가장 높은 것
 //   · 설치: 임시 폴더로 복사(드라이브의 자리표시 파일이면 이때 받아진다) → 조용히(/S) 덮어 설치(--updated: 바로가기·작업 표시줄
 //     고정을 그대로 둔다) → 끝나면 앱을 다시 켠다(--force-run). 앱은 설치 파일을 띄운 뒤 곧바로 끝난다
@@ -31,11 +31,16 @@ function verOfName(name) {
 }
 
 /** 찾아볼 폴더 — 있는 것만 */
-function updateDirs({ home = os.homedir(), downloads, desktop, tojesusDir, extra = [], driveLetters = "DEFGHIJKLMNOPQRSTUVWXYZ" } = {}) {
+// v6.22.5 — 최종본은 이제 드라이브 「클로드 최종본/항상예수께로/」에 둔다(2026-12-17 대표 규칙) — 맨 위와 함께 거기도 본다
+const RELEASE_SUBDIR = path.join("클로드 최종본", "항상예수께로");
+
+function updateDirs({ home = os.homedir(), downloads, desktop, tojesusDir, extra = [], driveLetters = "DEFGHIJKLMNOPQRSTUVWXYZ", driveRoots } = {}) {
   const out = [];
   const add = (p) => { if (p && !out.includes(p)) { try { if (fs.statSync(p).isDirectory()) out.push(p); } catch (e) { /* 없는 폴더 */ } } };
   for (const p of extra) add(p);
-  for (const L of driveLetters) for (const n of ["내 드라이브", "My Drive"]) add(`${L}:\\${n}`);   // 구글 드라이브(데스크톱 앱)
+  // 구글 드라이브(데스크톱 앱) — 「내 드라이브」 맨 위와 그 안의 클로드 최종본/항상예수께로
+  const roots = driveRoots || [...driveLetters].flatMap(L => ["내 드라이브", "My Drive"].map(n => `${L}:\\${n}`));
+  for (const r of roots) { add(r); add(path.join(r, RELEASE_SUBDIR)); }
   add(downloads || path.join(home, "Downloads"));
   add(desktop || path.join(home, "Desktop"));
   if (tojesusDir) add(tojesusDir);
