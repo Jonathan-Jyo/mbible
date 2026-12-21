@@ -14,6 +14,7 @@ const PrayStore = (() => {
   const K_THANKS = "bible-pray-thanks";
 
   const TARGETS = ["세계선교", "공동체", "VIP", "교인", "이웃", "가족", "개인"];   // 목록·선택 순서: 큰 것부터
+  const ICP_TARGET = "중보";     // 중보 탭의 사람·가정에 붙은 기도제목 (TARGETS 목록·선택지에는 넣지 않는다)
   const TYPES   = ["간구", "회개", "도고", "감사", "찬양"];
   const SLOTS   = [["dawn", "새벽"], ["noon", "점심"], ["eve", "저녁/밤"]];
   const STATUS  = [["open", "기도중"], ["answered", "응답됨"], ["waiting", "기다림"], ["closed", "마침"],
@@ -39,15 +40,134 @@ const PrayStore = (() => {
       // person이 없던 시절 나눔앱이 만든 항목은 태그 ["VIP", 이름]에서 이름을 되살린다
       if (!y.person && Array.isArray(y.tags) && y.tags[0] === "VIP" && y.tags[1])
         y = Object.assign({}, y, { person: y.tags[1] });
+      // 이력(history)이 없던 시절의 기도제목은 남아 있는 날짜 칸으로 이력을 만들어 보인다
+      if (!Array.isArray(y.history)) y = Object.assign({}, y, { history: _legacyHistory(y) });
       return y;
     });
+  }
+
+  // ── 이력: 시작·멈춤·재개·종료·응답(+전환) — 몇 번이든 날짜를 남긴다 ───
+  //  [{ type, date: "YYYY-MM-DD", note }] 날짜 순. 상태는 마지막 사건을 따른다.
+  const EVENTS = ["start", "pause", "resume", "end", "answer", "move"];
+  const EVENT_STATUS = { start: "open", resume: "open", pause: "paused", end: "closed", answer: "answered", move: "moved" };
+  const _isDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ""));
+  const _ev = (type, date, note) => ({ type, date, note: note || "" });
+
+  function _legacyHistory(x) {
+    const h = [_ev("start", x.start || today())];
+    if (x.pausedAt) h.push(_ev("pause", x.pausedAt));
+    if (x.movedAt) h.push(_ev("move", x.movedAt));
+    if (x.answeredAt) h.push(_ev("answer", x.answeredAt));
+    if (x.closedAt) h.push(_ev("end", x.closedAt));
+    return h.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  }
+
+  // 이력에서 상태와 옛 날짜 칸(start·pausedAt·answeredAt·closedAt)을 다시 계산한다.
+  // 옛 칸을 남겨 두는 까닭: 기존 화면·허브 달력·태그 검색이 그 칸을 읽는다.
+  function _fromHistory(history) {
+    const last = history[history.length - 1];
+    const lastOf = (t) => { for (let i = history.length - 1; i >= 0; i--) if (history[i].type === t) return history[i].date; return null; };
+    const status = EVENT_STATUS[last.type];
+    return {
+      history, status,
+      start: history[0].date,
+      pausedAt: status === "paused" ? last.date : null,
+      answeredAt: lastOf("answer"),      // 응답 뒤에 종료·멈춤을 적어도 응답 날짜는 남긴다
+      closedAt: status === "closed" ? last.date : null
+    };
+  }
+
+  // 같은 날짜면 넣은 차례를 지킨다(정렬이 안정적이어야 '멈춤→재개' 같은 날 순서가 안 뒤집힌다)
+  function _insertSorted(history, ev) {
+    let i = history.length;
+    while (i > 0 && history[i - 1].date > ev.date) i--;
+    return history.slice(0, i).concat(ev, history.slice(i));
+  }
+
+  // 사건 하나를 이력에 놓는다(index 가 있으면 그 자리를 고친다). 시작은 늘 맨 앞:
+  // 시작일보다 앞선 날짜는 받지 않고, 시작일을 고칠 때도 뒤 기록보다 늦어지지 않게.
+  function _place(history, index, fresh) {
+    if (index === 0) {
+      const rest = history.slice(1);
+      if (rest.length && fresh.date > rest[0].date) throw new Error(`시작일은 뒤 기록(${rest[0].date})보다 늦을 수 없습니다`);
+      return [fresh].concat(rest);
+    }
+    // 날짜가 그대로면(메모만 고침) 제자리 — 빼고 다시 끼우면 같은 날 사건 순서가 뒤집힌다
+    if (index != null && history[index] && history[index].date === fresh.date)
+      return history.map((e, i) => (i === index ? fresh : e));
+    const base = index == null ? history : history.filter((_, i) => i !== index);
+    if (fresh.date < base[0].date) throw new Error(`시작일(${base[0].date})보다 앞선 날짜입니다`);
+    return [base[0]].concat(_insertSorted(base.slice(1), fresh));
+  }
+
+  function _item(id) {
+    const x = items().find(y => y.id === id);
+    if (!x) throw new Error("기도제목을 찾을 수 없습니다");
+    return x;
+  }
+
+  function addEvent(id, type, date, note) {
+    if (!EVENTS.includes(type) || type === "start") throw new Error(`알 수 없는 이력 종류입니다: ${type}`);
+    const d = date || today();
+    if (!_isDay(d)) throw new Error("날짜는 YYYY-MM-DD 꼴로 적어 주세요");
+    const x = _item(id);
+    return _write(id, _fromHistory(_place(x.history, null, _ev(type, d, note))));
+  }
+
+  function editEvent(id, index, patch) {
+    const x = _item(id);
+    const ev = x.history[index];
+    if (!ev) throw new Error("이력을 찾을 수 없습니다");
+    const d = patch && "date" in patch ? patch.date : ev.date;
+    if (!_isDay(d)) throw new Error("날짜는 YYYY-MM-DD 꼴로 적어 주세요");
+    const fresh = _ev(ev.type, d, patch && "note" in patch ? patch.note : ev.note);
+    return _write(id, _fromHistory(_place(x.history, index, fresh)));
+  }
+
+  function removeEvent(id, index) {
+    if (index === 0) throw new Error("시작 이력은 지울 수 없습니다(날짜를 고쳐 주세요)");
+    const x = _item(id);
+    if (!x.history[index]) throw new Error("이력을 찾을 수 없습니다");
+    return _write(id, _fromHistory(x.history.filter((_, i) => i !== index)));
+  }
+
+  // ── 옛 기도제목을 중보로 옮기기 (2026-12-20 대표 요청) ─────────────
+  // 옮길 후보: 대상이 "가족"이고 아직 사람·가정에 붙지 않은 것(다른 대상도 넘길 수 있다)
+  function icpCandidates(target) {
+    const t = target || "가족";
+    return items().filter(x => x && x.target === t && !x.personId && !x.houseId);
+  }
+  // 사람(personId)이나 가정(houseId)에 붙인다. 원래 대상·시간대는 prev 에 남겨 되돌릴 수 있게.
+  // keepSlots: 새벽·점심·저녁 목록에도 계속 보이게 할지(기본: 아니오 → 중보 탭에서만)
+  function attachToIcp(id, ref, opt) {
+    const x = _item(id);
+    if (!ref || (!ref.personId && !ref.houseId)) throw new Error("옮겨 갈 사람이나 가정을 골라 주세요");
+    return _write(id, {
+      target: ICP_TARGET, personId: ref.personId || null, houseId: ref.personId ? null : ref.houseId,
+      slots: opt && opt.keepSlots ? x.slots : [],
+      prev: x.prev || { target: x.target, slots: x.slots }
+    });
+  }
+  function detachFromIcp(id) {
+    const x = _item(id);
+    const prev = x.prev || { target: "가족", slots: ["dawn"] };
+    return _write(id, { target: prev.target, slots: prev.slots && prev.slots.length ? prev.slots : ["dawn"],
+                        personId: null, houseId: null, prev: null });
+  }
+
+  function itemsFor(ref) {
+    return items().filter(x => x && ((ref.personId && x.personId === ref.personId) || (ref.houseId && x.houseId === ref.houseId)));
   }
   function saveItems(arr) { _save(K_ITEMS, arr); }
 
   function add(data) {
+    // 중보 기도제목: 사람(personId)이나 가정(houseId)에 붙는다. 시간대를 비워 두면
+    // 새벽·점심·저녁 목록에 뜨지 않고 중보 탭에서만 보인다.
+    const forIcp = !!(data.personId || data.houseId);
+    const start = data.start || today();
     const item = {
       id: _id("pr"),
-      target:  TARGETS.includes(data.target) ? data.target : "개인",
+      target:  forIcp ? ICP_TARGET : (TARGETS.includes(data.target) ? data.target : "개인"),
       type:    TYPES.includes(data.type) ? data.type : "간구",
       title:   data.title || "",
       content: data.content || "",
@@ -55,9 +175,12 @@ const PrayStore = (() => {
       promiseRef:  data.promiseRef  || "",   // 약속말씀 장절 (예: "요 15:7 (개역한글)")
       promiseText: data.promiseText || "",   // 약속말씀 본문
       tags:    Array.isArray(data.tags) ? data.tags : [],
-      slots:   Array.isArray(data.slots) && data.slots.length ? data.slots : ["dawn"],
+      slots:   Array.isArray(data.slots) && (data.slots.length || forIcp) ? data.slots : ["dawn"],
+      personId: data.personId || null,
+      houseId:  data.houseId || null,
       status:  "open",
-      start:   data.start || today(),
+      start,
+      history: [_ev("start", start)],
       answeredAt: null,
       answer:  "",
       pausedAt: null,          // 중단한 날 (되살리면 지운다)
@@ -73,13 +196,33 @@ const PrayStore = (() => {
     return item;
   }
 
+  // 기존 화면의 단추(중단·되살림·응답·전환)는 status 만 바꿔 부른다.
+  // 상태가 바뀌면 그 사건을 이력에 저절로 덧붙여, 어느 길로 바꿔도 날짜가 남게 한다.
+  const STATUS_EVENT = { paused: "pause", answered: "answer", closed: "end", moved: "move" };
   function update(id, patch) {
+    const old = items().find(x => x.id === id);
+    if (!old) return null;
+    let extra = {};
+    if (patch && patch.status && patch.status !== old.status && !patch.history) {
+      const type = STATUS_EVENT[patch.status] || (patch.status === "open" && old.status !== "waiting" ? "resume" : null);
+      if (type) {
+        const date = patch.answeredAt || patch.pausedAt || patch.movedAt || patch.closedAt || today();
+        // 기존 단추 길은 막지 않는다 — 시작보다 앞선 날짜여도 시작 뒤에 붙인다
+        extra = { history: [old.history[0]].concat(_insertSorted(old.history.slice(1), _ev(type, date))) };
+        if (type === "end" && !patch.closedAt) extra.closedAt = date;
+      }
+    }
+    return _write(id, Object.assign({}, patch, extra));
+  }
+  // 이력 덧붙이기 없이 그대로 쓴다
+  function _write(id, patch) {
     const arr = items();
     const i = arr.findIndex(x => x.id === id);
     if (i < 0) return null;
-    arr[i] = Object.assign({}, arr[i], patch, { updatedAt: Date.now() });
-    saveItems(arr);
-    return arr[i];
+    const next = arr.slice();
+    next[i] = Object.assign({}, arr[i], patch, { updatedAt: Date.now() });
+    saveItems(next);
+    return next[i];
   }
 
   // 기도제목을 지우면 그 제목의 기도기록(달력 재료)도 함께 지운다.
@@ -117,6 +260,7 @@ const PrayStore = (() => {
     if (!old) return null;
     const fresh = add(Object.assign({
       target: old.target, type: old.type, person: old.person,
+      personId: old.personId, houseId: old.houseId,
       slots: old.slots, tags: old.tags,
       promiseRef: old.promiseRef, promiseText: old.promiseText
     }, data, { movedFrom: id }));
@@ -157,8 +301,11 @@ const PrayStore = (() => {
   function removeThanks(id) { _save(K_THANKS, thanks().filter(x => x.id !== id)); }
 
   return {
-    TARGETS, TYPES, SLOTS, STATUS, today,
+    TARGETS, TYPES, SLOTS, STATUS, ICP_TARGET, EVENTS, today,
     items, saveItems, add, update, remove, markAnswered,
+    addEvent, editEvent, removeEvent, itemsFor, icpCandidates, attachToIcp, detachFromIcp,
+    // 중보 저장소(사람 이력)도 같은 규칙을 쓰도록 내어 준다
+    HISTORY: { ev: _ev, isDay: _isDay, insertSorted: _insertSorted, place: _place, fromHistory: _fromHistory },
     pause, resume, moveTo,
     log, toggleLog, loggedToday,
     thanks, addThanks, removeThanks
@@ -220,13 +367,37 @@ const PrayCrypt = (() => {
     try { if (await _dec(key, m.check) !== CHECK_PLAIN) throw 0; }
     catch (e) { throw new Error("PIN이 일치하지 않습니다."); }
     _key = key;
+    await _migrateTitles();
   }
 
   // 항목의 제목·내용을 암호문으로 교체 / 복원 (PrayStore와 짝)
   async function encryptItem(item) {
     if (!_key) throw new Error("잠금 해제가 필요합니다.");
-    const enc = await _enc(_key, JSON.stringify({ title: item.title, content: item.content, answer: item.answer || "" }));
-    return Object.assign({}, item, { secret: true, enc, title: "", content: "", answer: "" });
+    // 잠그는 것은 내용·응답만 — 제목은 평문 그대로(2026-12-21 대표: 제목에는 민감한 것이 없다)
+    const enc = await _enc(_key, JSON.stringify({ content: item.content || "", answer: item.answer || "" }));
+    return Object.assign({}, item, { secret: true, enc, title: item.title || "", content: "", answer: "" });
+  }
+
+  // 옛 비밀 기도(제목까지 암호문 안)를 풀린 열쇠로 옮긴다 — 제목은 평문으로, 암호문에는 내용·응답만
+  async function _migrateTitles() {
+    const arr = PrayStore.items();
+    let n = 0;
+    const next = [];
+    for (const it of arr) {
+      if (it && it.secret && it.enc && !it.title) {
+        try {
+          const plain = JSON.parse(await _dec(_key, it.enc));
+          if (plain.title) {
+            const enc = await _enc(_key, JSON.stringify({ content: plain.content || "", answer: plain.answer || "" }));
+            next.push(Object.assign({}, it, { title: plain.title, enc }));
+            n++; continue;
+          }
+        } catch (e) { /* 다른 열쇠로 잠긴 것 — 그대로 둔다 */ }
+      }
+      next.push(it);
+    }
+    if (n) PrayStore.saveItems(next);
+    return n;
   }
 
   async function decryptItem(item) {
@@ -273,5 +444,7 @@ const PrayCrypt = (() => {
     return removed;
   }
 
-  return { isSetup, isUnlocked, setup, unlock, lock, encryptItem, decryptItem, changePin, resetForgotten };
+  // _encForTest: 시험에서 옛 방식 암호문을 만들 때만 쓴다
+  return { isSetup, isUnlocked, setup, unlock, lock, encryptItem, decryptItem, changePin, resetForgotten,
+           _encForTest: (plain) => _enc(_key, plain) };
 })();

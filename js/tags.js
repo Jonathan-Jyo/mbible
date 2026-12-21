@@ -187,10 +187,11 @@ const BibleTags = (() => {
     for (const p of _get("bible-pray-items", [])) {
       if (!p) continue;
       // 대상자 이름(person)은 평문이라 비밀 기도라도 이름으로 찾고, 결과에도 이름을 보여 준다
+      // 비밀 기도는 내용만 잠긴다(v6.22.0) — 제목·이름·태그로 찾고 제목을 보인다. 제목까지 잠겼던 옛 것은 이름으로
       if (p.secret) {
-        if (hitTags(p.tags) || (!isTag && (hit(p.person) || hit(p.target))))
+        if (hitTags(p.tags) || (!isTag && (hit(p.title) || hit(p.person) || hit(p.target))))
           results.push({ app: "기도", icon: "🔒",
-            title: p.person ? `${p.person} 님을 위한 기도` : "비밀 기도제목",
+            title: p.title || (p.person ? `${p.person} 님을 위한 기도` : "비밀 기도제목"),
             sub: `${p.target} · ${p.type} — 내용은 PIN으로 열람`, tags: p.tags, href: "pray.html" });
         else secretHits++;                 // 이름·태그로도 못 찾은 비밀 항목만 안내 대상
         continue;

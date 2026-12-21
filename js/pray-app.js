@@ -12,6 +12,11 @@
   let tab = "today";
   let calBase = new Date();          // 달력 표시 기준 월
   let editingId = null;              // 폼이 수정 모드일 때 대상 id
+  // 중보 탭 스크립트(js/intercede-app.js)가 실렸나 — const 로 만든 이름은 window 에 붙지 않아 typeof 로 본다
+  const HAS_ICP = () => typeof IcpUI !== "undefined";
+  let formIcp = null;
+  // 비밀기도 "기본은 풀림"(js/pray-keep.js) — 실리지 않은 화면에서도 깨지지 않게
+  const KEEP = () => (typeof PrayKeep !== "undefined" ? PrayKeep : null);                // 중보 기도제목 폼일 때 { personId } 또는 { houseId }
   let showAnsweredOnly = false;
 
   // ── 테마 (암송앱과 공유: bible-color-scheme = light | dark | system) ──
@@ -33,10 +38,10 @@
     if (!item.secret) return item;
     const dec = await PrayCrypt.decryptItem(item);
     if (dec) return dec;
-    // 잠긴 상태 — 이름은 평문이므로 "누구를 위한 기도인지"까지는 보여 준다
+    // 잠긴 상태 — 제목은 평문(내용만 잠금, 2026-12-21). 제목까지 잠겼던 옛 것은 풀릴 때 옮겨진다
     return Object.assign({}, item, {
-      title: item.person ? `🔒 ${item.person} 님을 위한 기도` : "🔒 은밀한 기도",
-      content: "", _locked: true
+      title: item.title || (item.person ? `🔒 ${item.person} 님을 위한 기도` : "🔒 은밀한 기도"),
+      content: "", answer: "", _locked: true
     });
   }
 
@@ -64,6 +69,7 @@
     else if (tab === "thanks") renderThanks();
     else if (tab === "cal") renderCal();
     else if (tab === "prayers") renderPrayerTexts();
+    else if (tab === "icp" && HAS_ICP()) IcpUI.render();
   }
 
   // ── ① 오늘의 기도 ────────────────────────────────────────────────────
@@ -81,15 +87,37 @@
     };
     for (const [slot, label] of PrayStore.SLOTS) {
       const list = all.filter(x => (x.slots || []).includes(slot)).sort(byTarget);
-      const doneN = list.filter(x => PrayStore.loggedToday(slot, x.id)).length;
-      const allDone = list.length > 0 && doneN === list.length;
+      // 중보 탭에서 이 시간대로 올린 사람 — 체크는 중보 기록(하루에 한 번)과 같은 것
+      const persons = typeof IntercedeStore !== "undefined" ? IntercedeStore.personsInSlot(slot) : [];
+      const icpDone = new Set(persons.length ? IntercedeStore.checked(PrayStore.today()) : []);
+      // 「🤲 중보 — 오늘: 가족 3/12명」 한 줄(설정한 시간대에만). 오늘 몫을 다 하면 마친 것으로 센다
+      const icpLine = icpLineFor(slot);
+      const doneN = list.filter(x => PrayStore.loggedToday(slot, x.id)).length + persons.filter(p => icpDone.has(p.id)).length
+        + (icpLine && icpLine.done ? 1 : 0);
+      const total = list.length + persons.length + (icpLine && icpLine.count ? 1 : 0);
+      const allDone = total > 0 && doneN === total;
       const folded = isFolded(slot, allDone);
       html += `<div class="slot-sec${folded ? " folded" : ""}" data-sec="${slot}">
         <div class="slot-head" data-fold="${slot}">
           <span class="fold-tri">▼</span> ${SLOT_ICON[slot]} ${label}기도
-          <span class="slot-cnt">${allDone ? "✓ 마침" : `${doneN}/${list.length}`}</span>
+          <span class="slot-cnt">${allDone ? "✓ 마침" : `${doneN}/${total}`}</span>
         </div><div class="slot-items">`;
-      if (!list.length) html += `<div class="empty-line">이 시간에 배정된 기도제목이 없습니다</div>`;
+      if (!total && !icpLine) html += `<div class="empty-line">이 시간에 배정된 기도제목이 없습니다</div>`;
+      if (icpLine) html += `<div class="pray-row icp-line${icpLine.done ? " done" : ""}" data-goicp="1">
+          <span class="icp-line-ico">🤲</span>
+          <div class="pray-main"><div class="pray-title">중보 — 오늘: ${esc(icpLine.what)}</div>
+            <div class="pray-sub">${icpLine.count ? (icpLine.done ? "✓ 마침" : `${icpLine.n}/${icpLine.count}명`) : "오늘 몫에 사람이 없습니다"} · 눌러서 중보 탭으로</div></div></div>`;
+      for (const p of persons) {
+        const on = icpDone.has(p.id);
+        const its = PrayStore.itemsFor({ personId: p.id }).filter(x => x.status === "open" || x.status === "waiting");
+        const tl = its.slice(0, 3).map(x => esc(x.title || "비밀 기도")).join(" · ") + (its.length > 3 ? ` 외 ${its.length - 3}` : "");
+        html += `<div class="pray-row${on ? " done" : ""}" data-pid="${p.id}">
+          <button class="chk" aria-label="${esc(p.name)} 기도 체크">${on ? "✓" : ""}</button>
+          <div class="pray-main" data-person="${p.id}">
+            <div class="pray-title">🤲 ${esc(p.name)}<span class="tag">중보</span></div>
+            <div class="pray-sub">${tl || "기도제목 없음"}</div>
+          </div></div>`;
+      }
       for (const raw of list) {
         const it = await displayItem(raw);
         const done = PrayStore.loggedToday(slot, raw.id);
@@ -105,6 +133,7 @@
     box.innerHTML = html;
     box.querySelectorAll(".chk").forEach(b => b.addEventListener("click", (e) => {
       const row = e.target.closest(".pray-row");
+      if (row.dataset.pid) { IntercedeStore.toggleCheck(PrayStore.today(), row.dataset.pid); renderToday(); return; }
       const on = PrayStore.toggleLog(PrayStore.today(), row.dataset.slot, row.dataset.id);
       row.classList.toggle("done", on);
       e.target.textContent = on ? "✓" : "";
@@ -116,6 +145,22 @@
       h.closest(".slot-sec").classList.toggle("folded");
     }));
     box.querySelectorAll("[data-open]").forEach(el => el.addEventListener("click", () => openDetail(el.dataset.open)));
+    box.querySelectorAll("[data-person]").forEach(el => el.addEventListener("click", () => { if (HAS_ICP()) IcpUI.openPerson(el.dataset.person); }));
+    box.querySelectorAll("[data-goicp]").forEach(el => el.addEventListener("click", () => setTab("icp")));
+  }
+
+  // 오늘의 기도에 둘 중보 한 줄 — 설정한 시간대가 아니면 null
+  function icpLineFor(slot) {
+    if (typeof IntercedeStore === "undefined") return null;
+    const I = IntercedeStore;
+    if (I.config().slot !== slot) return null;
+    const D = PrayStore.today();
+    const plan = I.planForDate(D);
+    const ppl = I.peopleForDate(D);
+    const done = new Set(I.checked(D));
+    const n = ppl.filter(p => done.has(p.id)).length;
+    const what = plan.sabbath ? "💛 마음에 남는 사람" : (plan.cats.map(c => c.name).join(" · ") || "정한 분류 없음");
+    return { what, count: ppl.length, n, done: ppl.length > 0 && n === ppl.length };
   }
 
   // 접기 상태 — 손으로 접은 것은 그대로 기억하고, 손대지 않은 시간대는
@@ -146,15 +191,17 @@
     arr = arr.filter(x => !RESTED.includes(x.status));
 
     let html = "";
-    for (const target of PrayStore.TARGETS) {
+    // 중보 탭의 사람·가정에 붙은 제목은 맨 아래 「중보」 묶음에(누구를 위한 것인지 함께)
+    for (const target of PrayStore.TARGETS.concat(PrayStore.ICP_TARGET)) {
       const list = arr.filter(x => x.target === target);
       if (!list.length) continue;
       html += `<div class="grp"><div class="grp-head">${esc(target)} <span class="slot-cnt">${list.length}</span></div>`;
       for (const raw of list) {
         const it = await displayItem(raw);
+        const who = icpWho(raw);
         html += `<div class="pray-row st-${raw.status}" data-open="${raw.id}">
           <div class="pray-main">
-            <div class="pray-title">${esc(it.title)}
+            <div class="pray-title">${esc(it.title)}${who ? `<span class="tag">${esc(who)}</span>` : ""}
               <span class="tag">${esc(raw.type)}</span>
               <span class="tag st st-${raw.status}">${STATUS_LABEL[raw.status]}</span></div>
             <div class="pray-sub">${esc(raw.start)} 시작${raw.answeredAt ? ` · ${esc(raw.answeredAt)} 응답 ✓` : ""}</div>
@@ -182,22 +229,37 @@
     box.querySelectorAll("[data-open]").forEach(el => el.addEventListener("click", () => openDetail(el.dataset.open)));
   }
 
+  // 중보 제목의 대상 이름 — 사람이면 이름, 가정이면 가정 이름
+  function icpWho(raw) {
+    if (typeof IntercedeStore === "undefined") return "";
+    if (raw.personId) { const p = IntercedeStore.person(raw.personId); return p ? p.name : ""; }
+    if (raw.houseId) { const h = IntercedeStore.house(raw.houseId); return h ? h.name : ""; }
+    return "";
+  }
+
   // ── 상세 보기 ────────────────────────────────────────────────────────
   async function openDetail(id) {
     const raw = PrayStore.items().find(x => x.id === id);
     if (!raw) return;
-    if (raw.secret && !PrayCrypt.isUnlocked()) { openPin(() => openDetail(id)); return; }
+    // 잠겨 있어도 상세는 연다 — 제목은 평문, 내용 자리에만 「🔒 내용 열기」(2026-12-21 대표)
     const it = await displayItem(raw);
     $("#d-title").textContent = it.title;
-    $("#d-meta").innerHTML = `<span class="tag">${esc(raw.target)}</span><span class="tag">${esc(raw.type)}</span>` +
+    const who = icpWho(raw);
+    $("#d-meta").innerHTML = `<span class="tag">${esc(raw.target)}${who ? " · " + esc(who) : ""}</span><span class="tag">${esc(raw.type)}</span>` +
       `<span class="tag st st-${raw.status}">${STATUS_LABEL[raw.status]}</span>` +
       (raw.slots || []).map(s => `<span class="tag">${SLOT_ICON[s]}</span>`).join("") +
       (raw.secret ? `<span class="tag">🔒</span>` : "");
-    $("#d-content").textContent = it.content || "";
+    if (it._locked) {
+      $("#d-content").innerHTML = `<button type="button" class="btn-ghost w100 d-unlock" id="d-unlock">🔒 내용은 잠겨 있습니다 — 눌러서 열기</button>`;
+      $("#d-unlock").addEventListener("click", () => { closeDetail(); openPin(() => openDetail(id)); });
+    } else $("#d-content").textContent = it.content || "";
     $("#d-promise").innerHTML = it.promiseRef
       ? `<div class="promise-box">📖 <b>${esc(it.promiseRef)}</b>${it.promiseText ? `<div class="promise-text">${esc(it.promiseText)}</div>` : ""}</div>` : "";
+    // 날짜 이력(시작·멈춤·재개·종료·응답) — 누르면 날짜를 고친다
     $("#d-dates").innerHTML = `<div class="item-tags">${(raw.tags || []).map(t => `<span class="htag">#${esc(t)}</span>`).join("")}</div>` +
-      `${esc(raw.start)} 시작` + (raw.answeredAt ? ` · ${esc(raw.answeredAt)} 응답` : "");
+      (HAS_ICP() ? `<div class="icp-hist">${IcpUI.histHtml(raw.history, "item")}</div>`
+        : `${esc(raw.start)} 시작` + (raw.answeredAt ? ` · ${esc(raw.answeredAt)} 응답` : ""));
+    $("#d-unicp-btn").style.display = raw.target === PrayStore.ICP_TARGET && raw.prev ? "" : "none";
     const atts = await AttachStore.list("pray:" + id);
     $("#d-content").insertAdjacentHTML("afterend", "");
     $("#d-attach").innerHTML = atts.map(a =>
@@ -287,8 +349,10 @@
   }
 
   // ── 추가/수정 폼 ─────────────────────────────────────────────────────
-  async function openForm(id) {
+  //  icpRef: 중보 탭에서 { personId } · { houseId } 로 부르면 그 사람(가정)의 기도제목이 된다
+  async function openForm(id, icpRef) {
     editingId = id || null;
+    formIcp = icpRef || null;
     $("#form-title").textContent = id ? "기도제목 수정" : "기도제목 추가";
     $("#f-target").innerHTML = PrayStore.TARGETS.map(t => `<option>${t}</option>`).join("");
     $("#f-type").innerHTML = PrayStore.TYPES.map(t => `<option>${t}</option>`).join("");
@@ -297,9 +361,21 @@
       const raw = PrayStore.items().find(x => x.id === id);
       if (raw) { const dec = await displayItem(raw); if (dec._locked) { openPin(() => openForm(id)); return; } it = dec; }
     }
-    $("#f-target").value = it.target; $("#f-type").value = it.type;
-    $("#f-title").value = it.title; $("#f-content").value = it.content;
-    $("#f-pref").value = it.promiseRef; $("#f-ptext").value = it.promiseText;
+    if (id && it.target === PrayStore.ICP_TARGET) formIcp = it.personId ? { personId: it.personId } : { houseId: it.houseId };
+    // 중보 제목은 대상 칸 대신 「누구를 위한」 이름을 보인다. 시간대는 비워 두면 중보 탭에서만
+    const isIcp = !!formIcp;
+    $("#f-target").closest("div").style.display = isIcp ? "none" : "";
+    $("#f-icp-who").style.display = isIcp ? "" : "none";
+    if (isIcp) {
+      $("#f-icp-who").textContent = "🤲 " + (icpWho(formIcp) || "중보") + " 님을 위한 기도";
+      if (!id) it = Object.assign({}, it, { slots: [] });
+    }
+    $("#f-slots-hint").style.display = isIcp ? "" : "none";
+    if (!isIcp) $("#f-target").value = it.target;
+    $("#f-type").value = it.type;
+    // 칸이 없는 옛 자료·받은 카드도 "undefined" 가 찍히지 않게
+    $("#f-title").value = it.title || ""; $("#f-content").value = it.content || "";
+    $("#f-pref").value = it.promiseRef || ""; $("#f-ptext").value = it.promiseText || "";
     document.querySelectorAll("#f-slots button").forEach(b => b.classList.toggle("on", (it.slots || []).includes(b.dataset.slot)));
     $("#f-secret").checked = !!it.secret; syncSecretBtn();
     $("#f-tags").value = BibleTags.toInput(it.tags || []);
@@ -308,7 +384,7 @@
     $("#form-overlay").classList.add("show");
     // 자동 포커스 없음 — 시트가 뜨는 중의 강제 포커스가 안드로이드 IME를 불안정하게 만든다
   }
-  function closeForm() { $("#form-overlay").classList.remove("show"); editingId = null; _pendingFiles = []; }
+  function closeForm() { $("#form-overlay").classList.remove("show"); editingId = null; formIcp = null; _pendingFiles = []; }
 
   // ── 첨부파일 ─────────────────────────────────────────────────────────
   //  · 기존 항목: AttachStore에 바로 저장 / 새 항목: 저장 시점까지 _pendingFiles에 보관
@@ -340,14 +416,16 @@
       promiseRef: $("#f-pref").value.trim(), promiseText: $("#f-ptext").value.trim(),
       // 태그를 비워 두면 제목·내용의 핵심 단어로 자동 채움 (사용자 입력이 있으면 그대로)
       tags: userTags.length ? userTags : BibleTags.auto([title, $("#f-content").value]),
-      slots: slots.length ? slots : ["dawn"]
+      slots: slots.length ? slots : (formIcp ? [] : ["dawn"])
     };
+    if (formIcp) Object.assign(data, { target: PrayStore.ICP_TARGET, personId: formIcp.personId || null, houseId: formIcp.houseId || null });
     const wantSecret = $("#f-secret").checked;
 
     if (wantSecret && !PrayCrypt.isSetup()) {
       const pin = prompt("비밀기도용 PIN(4자리 이상)을 처음 설정합니다.\n⚠️ PIN을 잊으면 비밀 기도는 복구할 수 없습니다.");
       if (!pin || pin.length < 4) { toast("PIN 설정이 취소되었습니다 — 일반 기도로 저장하려면 🔒를 꺼 주세요"); return; }
       await PrayCrypt.setup(pin);
+      if (KEEP()) await KEEP().afterPinUnlock(pin);   // 이 기기에서는 늘 열려 있게
       toast("PIN이 설정되었습니다 🔒");
     }
     if (wantSecret && !PrayCrypt.isUnlocked()) { openPin(() => saveForm()); return; }
@@ -361,7 +439,7 @@
 
     if (wantSecret) {
       const enc = await PrayCrypt.encryptItem(Object.assign({}, item, data));
-      PrayStore.update(item.id, { secret: true, enc: enc.enc, title: "", content: "", answer: "" });
+      PrayStore.update(item.id, { secret: true, enc: enc.enc, title: data.title, content: "", answer: "" });
     } else if (item.secret) {
       PrayStore.update(item.id, { secret: false, enc: null, title: data.title, content: data.content });
     }
@@ -471,6 +549,7 @@
     const y = calBase.getFullYear(), m = calBase.getMonth();
     $("#cal-title").textContent = `${y}년 ${m + 1}월`;
     const log = PrayStore.log();
+    const ilog = typeof IntercedeStore !== "undefined" ? IntercedeStore.log() : {};
     const answered = {};
     PrayStore.items().forEach(x => { if (x.answeredAt) answered[x.answeredAt] = (answered[x.answeredAt] || 0) + 1; });
     const first = new Date(y, m, 1).getDay();
@@ -481,7 +560,9 @@
     for (let d = 1; d <= days; d++) {
       const key = `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
       const slots = Object.keys(log[key] || {});
-      const dots = slots.map(() => `<i class="cd cd-pray"></i>`).join("") + (answered[key] ? `<i class="cd cd-ans"></i>` : "");
+      const dots = slots.map(() => `<i class="cd cd-pray"></i>`).join("")
+        + ((ilog[key] && (ilog[key].people || []).length) ? `<i class="cd cd-icp"></i>` : "")
+        + (answered[key] ? `<i class="cd cd-ans"></i>` : "");
       html += `<div class="cal-cell${key === todayStr ? " today" : ""}${_calPicked === key ? " picked" : ""}" data-day="${key}"><span>${d}</span><div class="cds">${dots}</div></div>`;
     }
     $("#cal-grid").innerHTML = html;
@@ -492,7 +573,9 @@
     renderCalDetail();
     const monthPrayDays = Object.keys(log).filter(k => k.startsWith(`${y}-${String(m + 1).padStart(2, "0")}`)).length;
     const monthAns = Object.keys(answered).filter(k => k.startsWith(`${y}-${String(m + 1).padStart(2, "0")}`)).reduce((a, k) => a + answered[k], 0);
-    $("#cal-sum").textContent = `이 달에 ${monthPrayDays}일 기도 · 응답 ${monthAns}건`;
+    const ym = `${y}-${String(m + 1).padStart(2, "0")}`;
+    const monthIcpDays = Object.keys(ilog).filter(k => k.startsWith(ym) && (ilog[k].people || []).length).length;
+    $("#cal-sum").textContent = `이 달에 ${monthPrayDays}일 기도${monthIcpDays ? ` · 중보 ${monthIcpDays}일` : ""} · 응답 ${monthAns}건`;
   }
 
   // 선택한 날의 상세: 시간대별로 기도한 제목·응답·감사를 모두 보여준다 (이 앱의 몫)
@@ -517,6 +600,15 @@
       }
       html += `<div class="cd-slot"><b>${SLOT_ICON[slot]} ${label}</b> ${names.join(", ")}</div>`;
     }
+    // 🤲 이날 중보한 사람
+    if (typeof IntercedeStore !== "undefined") {
+      const ids = IntercedeStore.checked(_calPicked);
+      if (ids.length) {
+        any = true;
+        const names = ids.map(id => { const p = IntercedeStore.person(id); return p ? esc(p.name) : "(지운 사람)"; });
+        html += `<div class="cd-slot cd-icp-line"><b>🤲 중보</b> ${names.join(", ")}</div>`;
+      }
+    }
     const answeredToday = items.filter(x => x.answeredAt === _calPicked);
     for (const raw of answeredToday) {
       any = true;
@@ -531,16 +623,32 @@
 
   // ── 🔒 PIN 잠금 ──────────────────────────────────────────────────────
   let _pinNext = null;
-  function openPin(next) {
+  async function openPin(next) {
     _pinNext = next || null;
     $("#pin-msg").textContent = PrayCrypt.isSetup() ? "비밀기도 열람을 위해 PIN을 입력해 주세요" : "비밀기도용 PIN을 먼저 설정해 주세요 (기도제목에서 🔒를 켜면 설정됩니다)";
     $("#pin-input").value = "";
+    const devBtn = $("#pin-device");
+    devBtn.style.display = "none";
     $("#pin-overlay").classList.add("show");
+    // 안드로이드: 기억한 PIN 이 있으면 지문·화면 잠금으로 먼저 열어 본다(취소하면 PIN 칸 그대로)
+    if (KEEP() && PrayCrypt.isSetup() && await KEEP().deviceAvailable()) {
+      devBtn.style.display = "";
+      tryDeviceUnlock();
+    }
+  }
+  async function tryDeviceUnlock() {
+    if (!(await KEEP().deviceUnlock())) return;
+    $("#pin-overlay").classList.remove("show");
+    toast("잠금이 해제되었습니다 🔓");
+    const next = _pinNext; _pinNext = null;
+    if (next) next(); else render();
   }
   function closePin() { $("#pin-overlay").classList.remove("show"); _pinNext = null; }
   async function submitPin() {
     try {
-      await PrayCrypt.unlock($("#pin-input").value);
+      const pin = $("#pin-input").value;
+      await PrayCrypt.unlock(pin);
+      if (KEEP()) await KEEP().afterPinUnlock(pin);   // 기억하고, 손으로 잠근 표시를 푼다
       $("#pin-overlay").classList.remove("show");
       toast("잠금이 해제되었습니다 🔓");
       const next = _pinNext; _pinNext = null;
@@ -550,7 +658,8 @@
 
   // 앱을 벗어나면 자동 잠금 — "은밀한 기도"가 열린 채 방치되지 않도록
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden" && PrayCrypt.isUnlocked()) {
+    // 「늘 열어 두기」를 끈 기기에서만(기본은 켜짐 — 2026-12-20 대표 결정: 기본은 풀림)
+    if (document.visibilityState === "hidden" && PrayCrypt.isUnlocked() && !(KEEP() && KEEP().keepOn())) {
       PrayCrypt.lock(); render();
     }
   });
@@ -620,13 +729,14 @@
       const pin = prompt("비밀 카드를 잠글 내 PIN(4자리 이상)을 처음 설정합니다.\n⚠️ PIN을 잊으면 복구할 수 없습니다.");
       if (!pin || pin.length < 4) { toast("PIN 설정이 취소되어 카드를 저장하지 않았습니다"); _pendingImport = null; return; }
       await PrayCrypt.setup(pin);
+      if (KEEP()) await KEEP().afterPinUnlock(pin);
     }
     if (p.secret && !PrayCrypt.isUnlocked()) { openPin(() => finishImport()); return; }
     const item = PrayStore.add({ target: p.target, type: p.type, title: p.title, content: p.content,
       promiseRef: p.promiseRef, promiseText: p.promiseText, tags: p.tags, slots: p.slots });
     if (p.secret) {
       const enc = await PrayCrypt.encryptItem(Object.assign({}, item, { title: p.title, content: p.content }));
-      PrayStore.update(item.id, { secret: true, enc: enc.enc, title: "", content: "", answer: "" });
+      PrayStore.update(item.id, { secret: true, enc: enc.enc, title: p.title, content: "", answer: "" });
     }
     _pendingImport = null;
     render();
@@ -838,14 +948,27 @@
   function openSettings() {
     _mountBackup();
     const setup = PrayCrypt.isSetup(), open = PrayCrypt.isUnlocked();
+    const keep = KEEP() ? KEEP().keepOn() : false;
     $("#set-lockrow").innerHTML = setup
-      ? `<button class="btn-ghost w100" id="set-lock-toggle">${open ? "🔓 지금 열려 있음 — 눌러서 잠그기" : "🔒 잠겨 있음 — 눌러서 열기"}</button>`
+      ? `<button class="btn-ghost w100" id="set-lock-toggle">${open ? "🔓 지금 열려 있음 — 🔒 지금 잠그기" : "🔒 잠겨 있음 — 눌러서 열기"}</button>
+         ${KEEP() ? `<button class="btn-ghost w100" id="set-keep-toggle" style="margin-top:6px">${keep ? "✅ 이 기기에서 늘 열어 두기 — 켜짐" : "⬜ 이 기기에서 늘 열어 두기 — 꺼짐(앱을 벗어나면 잠김)"}</button>
+         <div style="font-size:12px;color:var(--dim);line-height:1.5;margin-top:4px">켜 두면 앱을 열 때 저절로 열립니다. 손으로 잠근 뒤에는 지문·화면 잠금(안드로이드 앱) 또는 PIN으로 엽니다. 백업 파일 안의 비밀기도는 늘 암호로 남습니다.</div>` : ""}`
       : `<div style="font-size:12.5px;color:var(--dim)">아직 PIN이 없습니다 — 기도제목을 🔒 로 저장할 때 정합니다</div>`;
     const t = $("#set-lock-toggle");
     if (t) t.addEventListener("click", () => {
       $("#settings-overlay").classList.remove("show");
-      if (PrayCrypt.isUnlocked()) { PrayCrypt.lock(); render(); toast("잠금되었습니다 🔒"); }
+      if (PrayCrypt.isUnlocked()) {
+        if (KEEP()) KEEP().lockNow(); else PrayCrypt.lock();
+        render(); toast("잠금되었습니다 🔒 — 다음에 열 때 인증합니다");
+      }
       else openPin(null);
+    });
+    const kt = $("#set-keep-toggle");
+    if (kt) kt.addEventListener("click", async () => {
+      const on = !KEEP().keepOn();
+      await KEEP().setKeep(on);
+      toast(on ? "늘 열어 두기를 켰습니다 — 다음에 PIN 으로 한 번 열면 기억합니다" : "늘 열어 두기를 껐습니다 — 기억한 PIN 을 지웠습니다");
+      openSettings();
     });
     $("#settings-overlay").classList.add("show");
   }
@@ -858,7 +981,28 @@
     matchMedia("(prefers-color-scheme: light)").addEventListener("change", applyScheme);
     document.querySelectorAll(".tabbar button[data-tab]").forEach(b => b.addEventListener("click", () => setTab(b.dataset.tab)));
     // ＋ 버튼은 지금 보고 있는 탭에 맞는 걸 새로 만든다
-    $("#add-btn").addEventListener("click", () => { if (tab === "prayers") openPtForm(null); else openForm(null); });
+    $("#add-btn").addEventListener("click", () => {
+      if (tab === "prayers") openPtForm(null);
+      else if (tab === "icp" && HAS_ICP()) IcpUI.onAdd();
+      else openForm(null);
+    });
+    // 중보 탭(js/intercede-app.js)이 기도제목 상세·폼을 그대로 쓰도록 내어 준다
+    window.PrayUI = { openDetail, openForm, render, toast, displayItem };
+    $("#d-dates").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-ev]");
+      if (!b || !HAS_ICP()) return;
+      const id = $("#detail-overlay").dataset.id;
+      closeDetail(); IcpUI.openEvent({ kind: "item", id, index: +b.dataset.ev });
+    });
+    $("#d-date-btn").addEventListener("click", () => {
+      const id = $("#detail-overlay").dataset.id;
+      closeDetail(); if (HAS_ICP()) IcpUI.openEvent({ kind: "item", id });
+    });
+    $("#d-unicp-btn").addEventListener("click", () => {
+      const id = $("#detail-overlay").dataset.id;
+      if (!confirm("이 기도제목을 원래 대상(매일기도)으로 되돌릴까요?")) return;
+      PrayStore.detachFromIcp(id); closeDetail(); render(); toast("원래 대상으로 되돌렸습니다");
+    });
     BibleTags.attachAutoHash($("#f-tags"));
     BibleTags.hardenInputs();
     attachSheetCloseButtons();   // 모든 보조창 오른쪽 위에 ✕
@@ -918,6 +1062,7 @@
       e.target.value = "";
     });
     $("#pin-ok").addEventListener("click", submitPin);
+    $("#pin-device").addEventListener("click", tryDeviceUnlock);
     // PIN 변경: 현재 PIN 확인 → 새 PIN 두 번 → 비밀 기도 전체 재암호화
     $("#set-pin-change").addEventListener("click", async () => {
       if (!PrayCrypt.isSetup()) { toast("아직 PIN이 설정되지 않았습니다"); return; }
@@ -931,6 +1076,7 @@
         const p2 = prompt("새 PIN을 한 번 더"); if (p2 === null) return;
         if (p1 !== p2) { toast("두 입력이 서로 다릅니다"); return; }
         const n = await PrayCrypt.changePin(p1);
+        if (KEEP()) await KEEP().remember(p1);
         closePin(); render();
         toast(`PIN이 변경되었습니다 (비밀 기도 ${n}건 다시 잠금) 🔒`);
       } catch (e) { toast(e.message); }
@@ -942,6 +1088,7 @@
       if (!confirm(`PIN 없이는 비밀 기도의 내용을 복구할 방법이 없습니다.\n초기화하면 비밀 기도 ${secretN}건이 영구 삭제되고, 새 PIN을 다시 설정할 수 있습니다.\n계속할까요?`)) return;
       if (!confirm("정말 삭제할까요? 이 작업은 되돌릴 수 없습니다.")) return;
       const n = PrayCrypt.resetForgotten();
+      if (KEEP()) KEEP().forget();
       closePin(); render();
       toast(`초기화되었습니다 — 비밀 기도 ${n}건 삭제, 다음 🔒 저장 때 새 PIN을 정합니다`);
     });
@@ -977,6 +1124,8 @@
     } catch (e) {}
 
     setTab("today");
+    // 비밀기도: 손으로 잠그지 않았으면 기억한 PIN 으로 저절로 연다(열리면 다시 그린다)
+    if (KEEP()) KEEP().autoOpen().then(ok => { if (ok) render(); }).catch(() => {});
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
     }

@@ -8,7 +8,8 @@
     "@capacitor/filesystem": "^8.1.2",
     "@capacitor/local-notifications": "^8.2.1",
     "@capacitor/share": "^8.0.1",
-    "@capacitor/status-bar": "^8.0.3"
+    "@capacitor/status-bar": "^8.0.3",
+    "@capgo/capacitor-native-biometric": "8.9.3"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
@@ -36,6 +37,8 @@
     "test:conv": "node --test scripts/conv-ver.test.mjs",
     "test:split": "node --test scripts/org-split.test.mjs",
     "test:a2": "node --test scripts/zip-entry.test.mjs scripts/bdb-trim.test.mjs scripts/bible-db-split.test.mjs scripts/sql-lazy.test.mjs",
-    "test:areas": "node --test scripts/tj-areas.test.mjs"
+    "test:areas": "node --test scripts/tj-areas.test.mjs",
+    "test:icp": "node --test scripts/intercede.test.mjs",
+    "test:keep": "node --test scripts/pray-keep.test.mjs"
   }
 }

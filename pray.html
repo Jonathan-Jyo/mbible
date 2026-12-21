@@ -9,6 +9,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="favicon.png">
   <link rel="stylesheet" href="css/layout.css?v=2">
+  <link rel="stylesheet" href="css/intercede.css?v=3">
   <style>
     :root {
       --bg: #0f1123; --card: #181c33; --surface: #202544;
@@ -274,6 +275,8 @@
     #pin-overlay.show { align-items: center; }
     #pin-input { text-align: center; letter-spacing: 6px; font-size: 20px !important; }
     #pin-msg { font-size: var(--fs-note); color: var(--dim); line-height: 1.5; margin-bottom: 10px; }
+    .d-unlock { border: 1px dashed var(--line); border-radius: 12px; padding: 12px 0; font-size: 14px; font-weight: 700; cursor: pointer; }
+    .pin-device { margin-top: 10px; border: none; border-radius: 12px; padding: 12px 0; font-size: 15px; font-weight: 800; cursor: pointer; }
     .pin-links { display: flex; justify-content: space-between; margin-top: 12px; }
     .pin-links button { background: none; border: none; color: var(--dim); font-size: 12px; text-decoration: underline; cursor: pointer; }
 
@@ -338,6 +341,15 @@
       <div id="list-body"></div>
     </section>
 
+    <!-- 🤲 중보기도 — 분류 → 가정 → 사람 (js/intercede-app.js 가 채운다) -->
+    <section class="page" id="page-icp">
+      <div class="icp-tools">
+        <input type="search" id="icp-search" placeholder="🔍 이름·가정 찾기" autocomplete="off">
+        <button type="button" id="icp-cat-btn">⚙ 분류·요일</button>
+      </div>
+      <div id="icp-body"></div>
+    </section>
+
     <section class="page" id="page-thanks">
       <div class="thanks-bar">
         <input id="thanks-input" placeholder="오늘의 감사를 한 줄로…" autocomplete="off">
@@ -351,7 +363,7 @@
         <button id="cal-prev">◀</button><b id="cal-title"></b><button id="cal-next">▶</button>
       </div>
       <div id="cal-grid"></div>
-      <div class="cal-legend"><span><i class="cd cd-pray"></i>기도한 날</span><span><i class="cd cd-ans"></i>응답</span></div>
+      <div class="cal-legend"><span><i class="cd cd-pray"></i>기도한 날</span><span><i class="cd cd-icp"></i>중보</span><span><i class="cd cd-ans"></i>응답</span></div>
       <div id="cal-sum"></div>
       <div id="cal-detail"></div>
     </section>
@@ -380,6 +392,7 @@
     <nav class="tabbar">
       <button data-tab="today"><span class="ico">🙏</span>오늘의 기도</button>
       <button data-tab="list"><span class="ico">📋</span>기도제목</button>
+      <button data-tab="icp"><span class="ico">🤲</span>중보기도</button>
       <button data-tab="thanks"><span class="ico">🧡</span>감사노트</button>
       <button data-tab="cal"><span class="ico">📅</span>달력</button>
       <button data-tab="prayers"><span class="ico">📜</span>기도문</button>
@@ -405,6 +418,10 @@
       <div class="sheet-actions">
         <button class="btn-ghost" id="d-pause-btn">⏸ 중단</button>
         <button class="btn-ghost" id="d-move-btn">↪ 전환</button>
+        <button class="btn-ghost" id="d-date-btn">📅 날짜 기록</button>
+      </div>
+      <div class="sheet-actions">
+        <button class="btn-ghost w100" id="d-unicp-btn" style="display:none">↩ 원래 대상(매일기도)으로 되돌리기</button>
       </div>
       <div class="sheet-actions">
         <button class="btn-ghost" id="d-share-text">📤 텍스트로 공유</button>
@@ -422,6 +439,7 @@
       <h3 id="form-title">기도제목 추가</h3>
       <div class="f-2col">
         <div><label class="f-label">기도의 대상</label><select id="f-target"></select></div>
+        <div id="f-icp-who" class="f-icp-who" style="display:none"></div>
         <div><label class="f-label">기도의 내용</label><select id="f-type"></select></div>
       </div>
       <label class="f-label">제목</label>
@@ -437,7 +455,7 @@
       <label class="f-label">첨부파일 <span style="font-size:var(--fs-hint);color:var(--dim)">(사진·문서 등, 이 기기에 저장)</span></label>
       <div id="f-attach-list" class="attach-list"></div>
       <input type="file" id="f-files" multiple>
-      <label class="f-label">기도 시간</label>
+      <label class="f-label">기도 시간 <span id="f-slots-hint" style="display:none;font-size:var(--fs-hint);color:var(--dim)">(비워 두면 중보 탭에서만 — 고르면 오늘의 기도에도)</span></label>
       <div id="f-slots">
         <button type="button" data-slot="dawn">🌅 새벽</button>
         <button type="button" data-slot="noon">☀️ 점심</button>
@@ -451,6 +469,128 @@
       <div class="sheet-actions">
         <button class="btn-ghost" id="form-cancel">취소</button>
         <button class="btn-gold" id="form-save">저장</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 🤲 중보: 분류·요일 고치기 -->
+  <div class="overlay" id="icp-cat-overlay">
+    <div class="sheet">
+      <h3>분류 · 요일</h3>
+      <div id="icp-cat-body"></div>
+      <div class="sheet-actions">
+        <button class="btn-ghost w100" id="icp-cat-close">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 🤲 중보: 가정 추가·수정 -->
+  <div class="overlay" id="icp-house-overlay">
+    <div class="sheet">
+      <h3 id="icp-house-title">가정 추가</h3>
+      <label class="f-label">가정 이름</label>
+      <input type="text" id="icp-h-name" placeholder="예) 김철수 집사 가정" autocomplete="off">
+      <label class="f-label">분류</label>
+      <select id="icp-h-cat"></select>
+      <div id="icp-h-headrow">
+        <label class="f-label">대표자 이름 (선택 — 나머지 가족은 뒤에 ＋ 사람으로)</label>
+        <input type="text" id="icp-h-head" placeholder="예) 김철수" autocomplete="off">
+      </div>
+      <div id="icp-h-extra">
+        <div class="sheet-actions">
+          <button class="btn-ghost" id="icp-h-additem">＋ 가정 전체 기도제목</button>
+        </div>
+        <div class="sheet-actions">
+          <button class="btn-ghost" id="icp-h-archive">보관</button>
+          <button class="btn-ghost" id="icp-h-del">삭제</button>
+        </div>
+      </div>
+      <div class="sheet-actions">
+        <button class="btn-ghost" id="icp-h-cancel">취소</button>
+        <button class="btn-gold" id="icp-h-save">저장</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 🤲 중보: 사람 추가·수정 -->
+  <div class="overlay" id="icp-pform-overlay">
+    <div class="sheet">
+      <h3 id="icp-pform-title">사람 추가</h3>
+      <div class="f-2col">
+        <div><label class="f-label">이름</label><input type="text" id="icp-p-name" autocomplete="off"></div>
+        <div><label class="f-label">관계 (선택)</label><input type="text" id="icp-p-rel" placeholder="아내·아들·본인…" autocomplete="off"></div>
+      </div>
+      <label class="f-label">가정 (바꾸면 그 가정으로 옮겨 갑니다)</label>
+      <select id="icp-p-house"></select>
+      <label class="icp-check"><input type="checkbox" id="icp-p-head"> 이 가정의 대표자</label>
+      <div id="icp-p-startrow">
+        <label class="f-label">기도 시작일</label>
+        <input type="date" id="icp-p-start" class="icp-date">
+      </div>
+      <div class="sheet-actions">
+        <button class="btn-ghost" id="icp-p-cancel">취소</button>
+        <button class="btn-gold" id="icp-p-save">저장</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 🤲 중보: 사람 상세 -->
+  <div class="overlay" id="icp-person-overlay">
+    <div class="sheet">
+      <h3 id="icp-ps-name"></h3>
+      <div id="icp-ps-where" class="icp-where"></div>
+      <div id="icp-ps-status" style="margin:6px 0 4px"></div>
+      <div class="icp-ps-tools">
+        <button type="button" class="lockbtn" id="icp-ps-pick">🤍 안식일에 기도</button>
+        <div id="icp-ps-slots" class="icp-ps-slots" title="매일기도(오늘의 기도)에도 올리기">
+          <button type="button" data-slot="dawn">🌅</button><button type="button" data-slot="noon">☀️</button><button type="button" data-slot="eve">🌙</button>
+        </div>
+      </div>
+      <label class="f-label">이분을 위한 기도의 날짜 <span style="font-size:var(--fs-hint)">(눌러서 고치기)</span></label>
+      <div id="icp-ps-hist" class="icp-hist"></div>
+      <label class="f-label">기도제목</label>
+      <div id="icp-ps-items"></div>
+      <div class="sheet-actions">
+        <button class="btn-ghost" id="icp-ps-addev">📅 날짜 기록</button>
+        <button class="btn-gold" id="icp-ps-additem">＋ 기도제목</button>
+      </div>
+      <div class="sheet-actions">
+        <button class="btn-ghost" id="icp-ps-edit">수정·옮기기</button>
+        <button class="btn-ghost" id="icp-ps-archive">보관</button>
+        <button class="btn-ghost" id="icp-ps-del">삭제</button>
+      </div>
+      <div class="sheet-actions">
+        <button class="btn-ghost w100" id="icp-ps-close">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 📅 날짜 기록 (사람·기도제목 공용) -->
+  <div class="overlay" id="icp-event-overlay">
+    <div class="sheet">
+      <h3 id="icp-ev-title">날짜 기록</h3>
+      <div id="icp-ev-typerow"><label class="f-label">무엇을</label><select id="icp-ev-type"></select></div>
+      <label class="f-label">날짜</label>
+      <input type="date" id="icp-ev-date" class="icp-date">
+      <label class="f-label">메모 (선택)</label>
+      <input type="text" id="icp-ev-note" placeholder="예) 이사로 연락이 끊김 · 수술 잘 마침" autocomplete="off">
+      <div class="sheet-actions">
+        <button class="btn-ghost" id="icp-ev-del">지우기</button>
+        <button class="btn-ghost" id="icp-ev-cancel">취소</button>
+        <button class="btn-gold" id="icp-ev-save">저장</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 🗂 옛 「가족」 기도제목 옮기기 -->
+  <div class="overlay" id="icp-migrate-overlay">
+    <div class="sheet">
+      <h3>「가족」 기도제목을 사람에게 옮기기</h3>
+      <div class="icp-where">받을 사람을 고르고 [옮기기]. 같은 이름이 있으면 미리 골라 둡니다. 옮긴 뒤에도 기도제목 상세에서 되돌릴 수 있습니다.</div>
+      <label class="icp-check"><input type="checkbox" id="icp-mig-keep"> 새벽·점심·저녁 목록에도 계속 보이게</label>
+      <div id="icp-mig-list"></div>
+      <div class="sheet-actions">
+        <button class="btn-ghost w100" id="icp-mig-close">닫기</button>
       </div>
     </div>
   </div>
@@ -520,7 +660,8 @@
       <div class="f-label" style="margin-top:18px">비밀 기도 잠금</div>
       <div style="font-size:var(--fs-note);color:var(--dim);line-height:1.6;margin-bottom:8px">
         기도제목마다 🔑(잠그지 않음) / 🔒(비밀)을 고를 수 있습니다.
-        비밀로 저장한 것만 PIN으로 열립니다.
+        비밀로 저장한 것은 내용이 암호로 보관됩니다. 이 기기에서는 기본으로 열려 있고,
+        필요할 때(백업 전·특별한 기도) 🔒 지금 잠그기로 잠급니다.
       </div>
       <div id="set-lockrow"></div>
       <button class="btn-ghost w100" id="set-pin-change" style="margin-top:6px">PIN 변경</button>
@@ -539,6 +680,7 @@
       <h3>🔒 비밀기도</h3>
       <div id="pin-msg"></div>
       <input type="password" id="pin-input" inputmode="numeric" autocomplete="off">
+      <button type="button" class="btn-ghost w100 pin-device" id="pin-device" style="display:none">👆 지문 · 화면 잠금으로 열기</button>
       <div class="sheet-actions">
         <button class="btn-ghost" id="pin-cancel">취소</button>
         <button class="btn-gold" id="pin-ok">열기</button>
@@ -567,10 +709,12 @@
 
   <script src="js/welcome.js?v=2"></script>
 
-  <script src="js/tags.js?v=16"></script>
+  <script src="js/tags.js?v=17"></script>
   <script src="js/attach-store.js?v=3"></script>
   <script src="js/card-exchange.js?v=2"></script>
-  <script src="js/pray-store.js?v=6"></script>
+  <script src="js/pray-store.js?v=8"></script>
+  <script src="js/intercede-store.js?v=3"></script>
+  <script src="js/pray-keep.js?v=1"></script>
   <script src="js/play-relay.js?v=1"></script>
   <script src="js/praise-store.js?v=14"></script>
   <script src="js/play-engine.js?v=9"></script>
@@ -580,6 +724,7 @@
   <script src="js/backup-core.js?v=8"></script>
   <script src="js/backup-ui.js?v=3"></script>
   <script src="js/dictation.js?v=1"></script>
-  <script src="js/pray-app.js?v=31"></script>
+  <script src="js/pray-app.js?v=36"></script>
+  <script src="js/intercede-app.js?v=4"></script>
 </body>
 </html>

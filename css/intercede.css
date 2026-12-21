@@ -1,0 +1,160 @@
+/* ==========================================================================
+   🤲 중보기도 탭 (pray.html) — 색·모서리는 pray.html 의 토큰(--card·--gold·--pray…)을 그대로 쓴다
+   ========================================================================== */
+
+/* 오늘의 몫 띠 — 오늘 기도할 분류와 진행 수 */
+.icp-band {
+  display: flex; align-items: center; gap: 10px;
+  background: rgba(157, 122, 232, 0.12); border: 1px solid var(--pray);
+  border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; font-size: 14px;
+}
+.icp-band > div { flex: 1; min-width: 0; }
+.icp-band b { color: var(--pray); }
+.icp-band-n { font-size: var(--fs-hint); color: var(--dim); white-space: nowrap; }
+
+.icp-migrate-btn {
+  display: block; width: 100%; text-align: left;
+  background: var(--card); border: 1px dashed var(--gold); color: var(--gold);
+  border-radius: 12px; padding: 10px 12px; margin-bottom: 14px; font: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer;
+}
+
+/* 오늘의 분류는 머리 왼쪽에 보라 줄 */
+.icp-sec.icp-today > .slot-head { color: var(--pray); }
+.icp-sec.icp-today > .slot-head::before {
+  content: ""; width: 3px; height: 14px; border-radius: 2px; background: var(--pray); margin-right: 2px;
+}
+.icp-days { font-weight: 400; font-size: 11px; color: var(--dim); margin-left: 6px; }
+
+.icp-sub { margin: 4px 0 12px; }
+.icp-sub-head {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 13px; font-weight: 800; color: var(--text); padding: 2px 2px 6px;
+}
+.icp-sub-head .icp-link { margin-left: auto; }
+.icp-empty { font-size: var(--fs-hint); color: var(--dim); padding: 2px 4px 8px; }
+
+.icp-link {
+  background: none; border: 1px solid var(--line); color: var(--dim);
+  border-radius: 999px; padding: 3px 10px; font: inherit; font-size: 12px; cursor: pointer;
+}
+.icp-link:active { border-color: var(--gold); color: var(--gold); }
+.icp-link-solo { margin: 2px 0 6px; }
+
+/* 가정 카드 — 머리줄(이름 · 모두 · ＋사람) 아래에 사람 줄 */
+.icp-house {
+  border-left: 2px solid var(--line); padding-left: 10px; margin: 0 0 12px 2px;
+}
+.icp-house-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.icp-house-name { flex: 1; min-width: 0; font-size: 14px; font-weight: 700; cursor: pointer; }
+.icp-house-name .tag { margin-left: 4px; }
+.icp-all {
+  background: none; border: 1px solid var(--gold); color: var(--gold);
+  border-radius: 999px; padding: 3px 10px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+}
+.icp-all.on { background: var(--gold); color: #1c1608; }
+
+.icp-person { padding: 8px 10px; }
+.icp-rel { font-size: 12px; font-weight: 400; color: var(--dim); margin-left: 6px; }
+
+/* 사람 상세 */
+.icp-where { font-size: var(--fs-hint); color: var(--dim); line-height: 1.5; }
+.icp-ps-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0 2px; }
+#icp-ps-pick.on { border-color: var(--gold); color: var(--gold); background: rgba(217, 180, 91, 0.14); }
+.icp-ps-slots { display: flex; gap: 6px; }
+.icp-ps-slots button {
+  width: 40px; height: 36px; background: var(--card); border: 1px solid var(--line);
+  border-radius: 10px; font-size: 16px; cursor: pointer; opacity: 0.55;
+}
+.icp-ps-slots button.on { border-color: var(--gold); opacity: 1; }
+
+/* 날짜 이력 — 사건마다 작은 알약. 누르면 고친다 */
+.icp-hist { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.icp-ev {
+  display: inline-flex; align-items: baseline; gap: 5px;
+  background: var(--card); border: 1px solid var(--line); color: var(--text);
+  border-radius: 999px; padding: 4px 10px; font: inherit; font-size: 12.5px; cursor: pointer;
+}
+.icp-ev-t { font-weight: 800; }
+.icp-ev-d { color: var(--dim); font-variant-numeric: tabular-nums; }
+.icp-ev-n { color: var(--dim); max-width: 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.icp-ev.ev-start .icp-ev-t, .icp-ev.ev-resume .icp-ev-t { color: var(--pray); }
+.icp-ev.ev-pause .icp-ev-t { color: var(--dim); }
+.icp-ev.ev-answer { border-color: var(--ans); }
+.icp-ev.ev-answer .icp-ev-t { color: var(--ans); }
+.icp-ev.ev-end .icp-ev-t, .icp-ev.ev-move .icp-ev-t { color: var(--accent); }
+
+.icp-check { display: flex; align-items: center; gap: 8px; margin: 12px 2px 4px; font-size: 14px; }
+.icp-check input { width: 18px; height: 18px; }
+.sheet input.icp-date {
+  width: 100%; background: var(--card); border: 1px solid var(--line);
+  color: var(--text); border-radius: 10px; padding: 9px 12px; font-size: 15px; font-family: inherit;
+}
+.f-icp-who {
+  align-self: end; padding: 10px 2px; font-size: 14px; font-weight: 700; color: var(--pray);
+}
+
+/* 옮기기 목록 */
+.icp-mig-row {
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+  padding: 10px 12px; margin-top: 8px;
+}
+.icp-mig-ctl { display: flex; gap: 8px; margin-top: 8px; }
+.icp-mig-ctl select { flex: 1; min-width: 0; }
+.icp-mig-ctl button {
+  flex-shrink: 0; border: none; border-radius: 10px; padding: 0 14px; font-size: 14px; font-weight: 800; cursor: pointer;
+}
+
+/* 🔍 찾기 · ⚙ 분류·요일 */
+.icp-tools { display: flex; gap: 8px; margin-bottom: 10px; }
+.icp-tools input {
+  flex: 1; min-width: 0; background: var(--card); border: 1px solid var(--line);
+  color: var(--text); border-radius: 12px; padding: 9px 12px; font-size: 15px; font-family: inherit;
+}
+.icp-tools button {
+  flex-shrink: 0; background: none; border: 1px solid var(--line); color: var(--dim);
+  border-radius: 12px; padding: 0 12px; font: inherit; font-size: 13px; cursor: pointer;
+}
+.icp-path { margin: 10px 2px 4px; }
+
+/* 분류 편집 창 */
+.icp-seg { display: flex; gap: 6px; flex-wrap: wrap; }
+.icp-seg button {
+  flex: 1; min-width: 70px; background: var(--card); border: 1px solid var(--line); color: var(--dim);
+  border-radius: 10px; padding: 8px 4px; font: inherit; font-size: 13px; cursor: pointer;
+}
+.icp-seg button.on { border-color: var(--gold); color: var(--gold); font-weight: 700; }
+.icp-ce-top { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-top: 10px; background: var(--card); }
+.icp-ce-head, .icp-ce-sub { display: flex; align-items: center; gap: 6px; }
+.icp-ce-head b { flex: 1; font-size: 15px; }
+.icp-ce-sub { padding: 4px 0 4px 12px; border-top: 1px dashed var(--line); font-size: 14px; }
+.icp-ce-sub span:first-child { flex: 1; }
+.icp-ce-ctl { display: inline-flex; gap: 2px; }
+.icp-ce-ctl button { background: none; border: none; color: var(--dim); font-size: 13px; padding: 6px 7px; cursor: pointer; }
+.icp-ce-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin: 8px 0; }
+.icp-ce-days button {
+  background: var(--bg); border: 1px solid var(--line); color: var(--dim);
+  border-radius: 8px; padding: 6px 0; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer;
+}
+.icp-ce-days button.sun { color: #d9675b; }
+.icp-ce-days button.sat { color: var(--accent); }
+.icp-ce-days button.on { background: var(--pray); border-color: var(--pray); color: #fff; }
+.icp-ce-top .icp-link { margin-top: 6px; }
+
+/* 오늘의 기도 탭의 「🤲 중보」 한 줄 */
+.pray-row.icp-line { border-color: var(--pray); background: rgba(157, 122, 232, 0.08); align-items: center; }
+.icp-line-ico { font-size: 20px; width: 26px; text-align: center; flex-shrink: 0; }
+
+/* 달력 — 중보한 날 */
+.cd-icp { background: var(--accent); }
+.cd-icp-line { border-left: 3px solid var(--accent); }
+
+/* 중분류 접기(▼) — 대분류와 같은 삼각형 */
+.icp-sub-head[data-fold-sub] { cursor: pointer; }
+.icp-sub-head .slot-cnt { margin-left: 4px; }
+.icp-sub .fold-tri { color: var(--dim); font-size: 11px; transition: transform 0.18s ease; }
+.icp-sub.folded .fold-tri { transform: rotate(-90deg); }
+.icp-sub.folded .icp-sub-body { display: none; }
+
+/* 사람 줄 아래의 기도제목들 */
+.icp-item-t { font-size: 13px; color: var(--text); opacity: 0.85; line-height: 1.45; margin-top: 2px; word-break: keep-all; }
+.icp-item-more { color: var(--dim); font-size: var(--fs-hint); }

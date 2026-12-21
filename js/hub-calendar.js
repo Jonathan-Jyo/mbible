@@ -47,6 +47,14 @@ const HubCalendar = (() => {
           const total = slots.reduce((a, s) => a + log[d][s].length, 0);
           out[d] = { text: `${slots.map(s => SLOT_KO[s] || s).join("·")} 기도 (${total}제목)` };
         }
+        // 🤲 중보기도(사람마다 체크) — 기도한 날로 함께 센다
+        const ilog = _get("bible-pray-ilog", {});
+        for (const d in ilog) {
+          const n = ((ilog[d] || {}).people || []).length;
+          if (!n) continue;
+          const base = out[d] ? out[d].text + " · " : "";
+          out[d] = { text: `${base}중보 ${n}명` };
+        }
         for (const d in answered) {
           const base = out[d] ? out[d].text + " · " : "";
           out[d] = { text: `${base}응답 ${answered[d]}건 🎉` };
