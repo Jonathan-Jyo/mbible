@@ -112,3 +112,52 @@ test("PIN 을 잊어 초기화하면 보관한 다른 PIN 정보도 지운다", 
   assert.equal(mac.C.hasOtherPins(), false);
   assert.equal(mac.P.items().length, 0);
 });
+
+// ── 같은 날 두 기기에서 한 체크(2026-12-23) ──
+const plain = (x) => JSON.parse(JSON.stringify(x));
+test("같은 날의 기도·중보 체크는 두 기기 것을 합친다", () => {
+  const ls = fakeStorage({
+    "bible-pray-log": JSON.stringify({ "2026-12-22": { dawn: ["a", "b"], eve: ["e"] }, "2026-12-20": { noon: ["n"] } }),
+    "bible-pray-ilog": JSON.stringify({ "2026-12-22": { people: ["p1", "p2"] } })
+  });
+  const { B } = load(ls);
+  const inc = {
+    "bible-pray-log": JSON.stringify({ "2026-12-22": { dawn: ["b", "c"], noon: ["d"] }, "2026-12-21": { dawn: ["x"] } }),
+    "bible-pray-ilog": JSON.stringify({ "2026-12-22": { people: ["p2", "p3"] }, "2026-12-23": { people: ["p9"] } })
+  };
+  B.mergeLocal(inc); B.mergeLocal(inc);                          // 거듭 합쳐도 늘지 않는다
+  const get = (k) => JSON.parse(ls.getItem(k));
+  assert.deepEqual(plain(get("bible-pray-log")), {
+    "2026-12-22": { dawn: ["a", "b", "c"], eve: ["e"], noon: ["d"] }, "2026-12-20": { noon: ["n"] }, "2026-12-21": { dawn: ["x"] } });
+  assert.deepEqual(plain(get("bible-pray-ilog")), { "2026-12-22": { people: ["p1", "p2", "p3"] }, "2026-12-23": { people: ["p9"] } });
+});
+test("다른 설정은 예전처럼 백업 것으로 — 중보 설정(시간대)", () => {
+  const ls = fakeStorage({ "bible-pray-icfg": JSON.stringify({ mode: "weekday", slot: "eve" }) });
+  load(ls).B.mergeLocal({ "bible-pray-icfg": JSON.stringify({ slot: "dawn" }) });
+  assert.deepEqual(JSON.parse(ls.getItem("bible-pray-icfg")), { mode: "weekday", slot: "dawn" });
+});
+
+test("통독·암송·찬양 기록도 합친다 — 횟수는 큰 쪽, 거듭 합쳐도 늘지 않는다", () => {
+  const ls = fakeStorage({
+    "bible-reader-tongdok": JSON.stringify({ read: { "1:1": "2026-12-01", "1:2": "2026-12-22" }, daily: { "2026-12-01": ["1:1"], "2026-12-22": ["1:2"] }, count: { "1:1": 3, "1:2": 1 } }),
+    "bible-memo-daily": JSON.stringify({ "2026-12-22": [{ q: "a", l: 1, t: 10 }] }),
+    "bible-memo-log": JSON.stringify({ "a|1": { count: 5, lastChecked: 100 } }),
+    "bible-praise-log": JSON.stringify({ "2026-12-22": ["s1"] })
+  });
+  const { B } = load(ls);
+  const inc = {
+    "bible-reader-tongdok": JSON.stringify({ read: { "1:1": "2026-11-01", "40:1": "2026-12-22" }, daily: { "2026-11-01": ["1:1"], "2026-12-22": ["40:1"] }, count: { "1:1": 2, "40:1": 1 } }),
+    "bible-memo-daily": JSON.stringify({ "2026-12-22": [{ q: "a", l: 1, t: 10 }, { q: "b", l: 2, t: 20 }] }),
+    "bible-memo-log": JSON.stringify({ "a|1": { count: 2, lastChecked: 200 }, "b|2": { count: 1, lastChecked: 20 } }),
+    "bible-praise-log": JSON.stringify({ "2026-12-22": ["s2"] })
+  };
+  B.mergeLocal(inc); B.mergeLocal(inc);
+  const get = (k) => JSON.parse(ls.getItem(k));
+  const t = get("bible-reader-tongdok");
+  assert.deepEqual(Object.keys(t.read).sort(), ["1:1", "1:2", "40:1"]);
+  assert.deepEqual(plain(t.daily), { "2026-12-01": ["1:1"], "2026-12-22": ["1:2", "40:1"], "2026-11-01": ["1:1"] });
+  assert.deepEqual(plain(t.count), { "1:1": 3, "1:2": 1, "40:1": 1 });
+  assert.equal(get("bible-memo-daily")["2026-12-22"].length, 2);
+  assert.deepEqual(plain(get("bible-memo-log")), { "a|1": { count: 5, lastChecked: 200 }, "b|2": { count: 1, lastChecked: 20 } });
+  assert.deepEqual(plain(get("bible-praise-log")), { "2026-12-22": ["s1", "s2"] });
+});

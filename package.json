@@ -40,6 +40,7 @@
     "test:areas": "node --test scripts/tj-areas.test.mjs",
     "test:icp": "node --test scripts/intercede.test.mjs",
     "test:keep": "node --test scripts/pray-keep.test.mjs",
-    "test:restore": "node --test scripts/pray-restore.test.mjs"
+    "test:restore": "node --test scripts/pray-restore.test.mjs",
+    "test:public": "node --test scripts/public-safe.test.mjs"
   }
 }

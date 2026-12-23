@@ -449,6 +449,22 @@ const BackupCore = (() => {
   }
 
   // 합치기 규칙 — id를 가진 배열은 id 기준 합집합, 날짜별 객체는 얕은 병합
+  // 날마다 쌓이는 기록 — 같은 날이면 덮지 않고 두 기기 것을 합친다(2026-12-23). 거듭 합쳐도 늘지 않는다
+  //   (통독은 예전에 이 기기 것이 통째로 백업 것으로 바뀌었다)
+  const LOG_KEYS = ["bible-pray-log", "bible-pray-ilog", "bible-reader-tongdok", "bible-memo-daily", "bible-memo-log", "bible-praise-log"];
+  function _unionLog(a, b) {
+    if (Array.isArray(a) && Array.isArray(b)) {
+      const seen = new Set(a.map(x => JSON.stringify(x)));
+      return a.concat(b.filter(x => !seen.has(JSON.stringify(x))));
+    }
+    if (typeof a === "number" && typeof b === "number") return Math.max(a, b);   // 횟수·마지막 때 — 더하면 합칠 때마다 는다
+    const isObj = (x) => x && typeof x === "object" && !Array.isArray(x);
+    if (!isObj(a) || !isObj(b)) return b === undefined ? a : b;
+    const out = Object.assign({}, a);
+    Object.keys(b).forEach(k => { out[k] = k in a ? _unionLog(a[k], b[k]) : b[k]; });
+    return out;
+  }
+
   function _mergeKey(key, incomingRaw) {
     const cur = localStorage.getItem(key);
     if (cur == null) { localStorage.setItem(key, incomingRaw); return; }
@@ -467,7 +483,7 @@ const BackupCore = (() => {
       return;
     }
     if (a && b && typeof a === "object" && typeof b === "object") {
-      localStorage.setItem(key, JSON.stringify(Object.assign({}, a, b)));
+      localStorage.setItem(key, JSON.stringify(LOG_KEYS.includes(key) ? _unionLog(a, b) : Object.assign({}, a, b)));
       return;
     }
     localStorage.setItem(key, incomingRaw);
