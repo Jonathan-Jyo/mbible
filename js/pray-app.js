@@ -423,7 +423,7 @@
 
     if (wantSecret && !PrayCrypt.isSetup()) {
       const pin = prompt("비밀기도용 PIN(4자리 이상)을 처음 설정합니다.\n⚠️ PIN을 잊으면 비밀 기도는 복구할 수 없습니다.");
-      if (!pin || pin.length < 4) { toast("PIN 설정이 취소되었습니다 — 일반 기도로 저장하려면 🔒를 꺼 주세요"); return; }
+      if (!pin || pin.length < 4) { toast("PIN 설정이 취소되었습니다 — 일반기도로 저장하려면 스위치를 왼쪽으로 꺼 주세요"); return; }
       await PrayCrypt.setup(pin);
       if (KEEP()) await KEEP().afterPinUnlock(pin);   // 이 기기에서는 늘 열려 있게
       toast("PIN이 설정되었습니다 🔒");
@@ -941,15 +941,16 @@
     E.cmd("playList", { list: songs.map(x => x.id), mode: "repeatAll", source: "pray" });
   }
 
-  // 기도제목마다 🔑(잠그지 않음) ↔ 🔒(비밀). 기본은 열린 🔑 — 대부분의 기도는
-  // 숨길 것이 없고, 숨기고 싶을 때만 눌러서 잠근다.
+  // 기도제목마다 일반기도(왼쪽·꺼짐) ↔ 비밀기도(오른쪽·켜짐) 스위치. 기본은 일반 —
+  // 대부분의 기도는 숨길 것이 없고, 숨기고 싶을 때만 켠다.
   function syncSecretBtn() {
     const on = $("#f-secret").checked;
     const b = $("#f-secret-btn");
-    b.textContent = on ? "🔒 비밀 기도" : "🔑 잠그지 않음";
-    b.setAttribute("aria-pressed", on ? "true" : "false");
-    b.nextElementSibling && (b.nextElementSibling.textContent =
-      on ? "PIN으로만 열람됩니다 — 눌러서 🔑 로" : "눌러서 🔒 비밀 기도로 — PIN으로만 열람");
+    b.setAttribute("aria-checked", on ? "true" : "false");
+    b.querySelectorAll(".side").forEach(el => el.classList.toggle("now", (el.dataset.side === "secret") === on));
+    $("#f-secret-hint").textContent = on
+      ? "지금 비밀기도 — 내용은 PIN으로만 열립니다 (제목은 보입니다)"
+      : "지금 일반기도 — 잠그지 않습니다";
   }
 
   // 앱별 백업 패널은 설정창을 처음 열 때 한 번만 심는다
