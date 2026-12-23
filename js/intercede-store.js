@@ -59,7 +59,41 @@ const IntercedeStore = (() => {
     _save(K_CATS, out);
     return out;
   }
-  function cats() { const v = _load(K_CATS, null); return Array.isArray(v) ? v : _seed(); }
+  function cats() { const v = _load(K_CATS, null); return Array.isArray(v) ? _mergeSameCats(v) : _seed(); }
+
+  const _nameKey = (s) => String(s || "").normalize("NFC").trim();   // 맥에서 온 자모 풀린 이름도 같은 이름으로
+
+  // 같은 자리에 같은 이름의 분류가 둘이면 하나로 합친다(2026-12-23).
+  //   까닭: 기본 분류의 id 는 기기마다 다른데 백업 복원은 id 로 합쳐서, 다른 기기의 백업을 들이면 두 벌이 됐다.
+  //   가정이 더 많이 든 쪽(같으면 이 기기 것)의 설정을 남기고, 다른 쪽의 중분류·가정은 그리로 옮긴다.
+  function _mergeSameCats(list) {
+    const keyOf = (c, parent) => JSON.stringify([parent || "", _nameKey(c.name)]);
+    const seen = new Set();
+    if (!list.some(c => { const k = keyOf(c, c.parent); return seen.has(k) || !seen.add(k); })) return list;
+
+    const hs = houses();
+    const load = (c) => hs.filter(h => h.catId === c.id || list.some(s => s.parent === c.id && s.id === h.catId)).length;
+    const idMap = new Map();                       // 없어지는 id → 남는 id
+    const keepOne = (group) => {                   // 같은 이름끼리 묶어 하나만 남긴다
+      const best = new Map();
+      group.forEach(({ c, key }) => { const b = best.get(key); if (!b || load(c) > load(b)) best.set(key, c); });
+      group.forEach(({ c, key }) => { if (best.get(key) !== c) idMap.set(c.id, best.get(key).id); });
+    };
+    keepOne(list.filter(c => !c.parent).map(c => ({ c, key: keyOf(c, null) })));
+    const parentOf = (c) => idMap.get(c.parent) || c.parent;
+    keepOne(list.filter(c => c.parent).map(c => ({ c, key: keyOf(c, parentOf(c)) })));
+
+    const next = list.filter(c => !idMap.has(c.id)).map(c => (c.parent ? Object.assign({}, c, { parent: parentOf(c) }) : c));
+    // 가정을 먼저 옮긴다 — 도중에 멈춰도 가정이 없는 분류를 가리키지 않게
+    _save(K_HOUSES, hs.map(h => (idMap.has(h.catId) ? Object.assign({}, h, { catId: idMap.get(h.catId) }) : h)));
+    _save(K_CATS, next);
+    return next;
+  }
+  // 같은 자리에 같은 이름을 두지 않는다(두면 위에서 하나로 합쳐진다)
+  function _noSameName(name, parent, exceptId) {
+    if (cats().some(c => c.id !== exceptId && (c.parent || null) === (parent || null) && _nameKey(c.name) === _nameKey(name)))
+      throw new Error(`「${name}」 분류가 이미 있습니다`);
+  }
   function cat(id) { return cats().find(c => c.id === id) || null; }
   function topCats() { return cats().filter(c => !c.parent).sort(_byOrder); }
   function subCats(parentId) { return cats().filter(c => c.parent === parentId).sort(_byOrder); }
@@ -73,6 +107,7 @@ const IntercedeStore = (() => {
       if (!p) throw new Error("위 분류를 찾을 수 없습니다");
       if (p.parent) throw new Error("분류는 두 단계(대·중)까지만 만듭니다");
     }
+    _noSameName(name, parent, null);
     const siblings = all.filter(c => (c.parent || null) === parent);
     const order = siblings.reduce((m, c) => Math.max(m, c.order || 0), -1) + 1;
     const c = parent ? { id: _id("ic"), name, parent, order }
@@ -89,7 +124,13 @@ const IntercedeStore = (() => {
     _save(K_CATS, next);
     return next[i];
   }
-  function renameCat(id, name) { return _patchCat(id, { name: _name(name, "분류") }); }
+  function renameCat(id, name) {
+    const c = cat(id);
+    if (!c) return null;
+    const v = _name(name, "분류");
+    _noSameName(v, c.parent, id);
+    return _patchCat(id, { name: v });
+  }
   function setCatDays(id, days) {
     const v = (Array.isArray(days) ? days : []).filter(d => Number.isInteger(d) && d >= 0 && d <= 6);
     return _patchCat(id, { days: Array.from(new Set(v)).sort() });

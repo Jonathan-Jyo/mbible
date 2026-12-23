@@ -39,6 +39,7 @@
     "test:a2": "node --test scripts/zip-entry.test.mjs scripts/bdb-trim.test.mjs scripts/bible-db-split.test.mjs scripts/sql-lazy.test.mjs",
     "test:areas": "node --test scripts/tj-areas.test.mjs",
     "test:icp": "node --test scripts/intercede.test.mjs",
-    "test:keep": "node --test scripts/pray-keep.test.mjs"
+    "test:keep": "node --test scripts/pray-keep.test.mjs",
+    "test:restore": "node --test scripts/pray-restore.test.mjs"
   }
 }

@@ -369,18 +369,7 @@ const BackupCore = (() => {
       doomed.forEach(k => localStorage.removeItem(k));
       Object.entries(local).forEach(([k, v]) => localStorage.setItem(k, v));
     } else {
-      // 찬양 곡은 id 가 아니라 제목으로 합친다 — 두 기기에서 따로 담은 같은 곡이 두 줄(▶ · 🚫)이 되었다(v5.42.0)
-      if (local["bible-praise-items"] != null) {
-        let cur = [], inc = [];
-        try { cur = JSON.parse(localStorage.getItem("bible-praise-items") || "[]"); inc = JSON.parse(local["bible-praise-items"]); } catch (e) { cur = null; }
-        if (Array.isArray(cur) && Array.isArray(inc)) {
-          const r = mergePraise(cur, inc);
-          localStorage.setItem("bible-praise-items", JSON.stringify(r.items));
-          delete local["bible-praise-items"];
-          for (const k of Object.keys(local)) if (k.startsWith("bible-praise-")) local[k] = _remapIds(local[k], r.idMap);
-        }
-      }
-      Object.entries(local).forEach(([k, v]) => _mergeKey(k, v));
+      mergeLocal(local);
     }
     // 다른 기기(맥 등)에서 온 자모 풀린 이름을 맞춘다(v5.42.0)
     if (typeof NfcFix !== "undefined") { try { NfcFix.fixStorage(localStorage); } catch (e) { /* 그대로 */ } }
@@ -392,6 +381,39 @@ const BackupCore = (() => {
       }
     }
     return { scopes, restored, exportedAt: meta.exportedAt, includeHeavy: !!meta.includeHeavy };
+  }
+
+  // 백업의 설정·자료를 이 기기 것과 합친다. incoming = { 키: 값(문자열) }
+  function mergeLocal(incoming) {
+    const local = Object.assign({}, incoming);
+    _keepOwnPin(local);
+    // 찬양 곡은 id 가 아니라 제목으로 합친다 — 두 기기에서 따로 담은 같은 곡이 두 줄(▶ · 🚫)이 되었다(v5.42.0)
+    if (local["bible-praise-items"] != null) {
+      let cur = [], inc = [];
+      try { cur = JSON.parse(localStorage.getItem("bible-praise-items") || "[]"); inc = JSON.parse(local["bible-praise-items"]); } catch (e) { cur = null; }
+      if (Array.isArray(cur) && Array.isArray(inc)) {
+        const r = mergePraise(cur, inc);
+        localStorage.setItem("bible-praise-items", JSON.stringify(r.items));
+        delete local["bible-praise-items"];
+        for (const k of Object.keys(local)) if (k.startsWith("bible-praise-")) local[k] = _remapIds(local[k], r.idMap);
+      }
+    }
+    Object.entries(local).forEach(([k, v]) => _mergeKey(k, v));
+  }
+
+  // 비밀기도의 PIN 정보는 합치거나 덮지 않는다(2026-12-23). 예전에는 백업 것으로 덮어서,
+  //   이 기기의 비밀기도를 여는 데 필요한 값(salt)이 사라져 PIN 이 같아도 영영 열리지 않았다.
+  //   이 기기 것을 남기고 백업 것은 따로 보관한다 → PrayCrypt 가 그 PIN 으로 연 뒤 이 기기 열쇠로 옮긴다
+  const PRAY_PIN = "bible-pray-crypt", PRAY_PIN_OTHERS = "bible-pray-crypt-others";
+  function _keepOwnPin(local) {
+    const parse = (raw, fallback) => { try { return JSON.parse(raw) || fallback; } catch (e) { return fallback; } };
+    const own = parse(localStorage.getItem(PRAY_PIN), null) || parse(local[PRAY_PIN], null);
+    const all = [].concat(parse(localStorage.getItem(PRAY_PIN_OTHERS), []), parse(local[PRAY_PIN_OTHERS], []), parse(local[PRAY_PIN], []));
+    delete local[PRAY_PIN]; delete local[PRAY_PIN_OTHERS];
+    if (!own) return;
+    const others = new Map(all.filter(m => m && m.salt && m.salt !== own.salt).map(m => [m.salt, m]));
+    localStorage.setItem(PRAY_PIN, JSON.stringify(own));
+    if (others.size) localStorage.setItem(PRAY_PIN_OTHERS, JSON.stringify([...others.values()]));
   }
 
   // 찬양 곡 합치기 — 제목(앞뒤 빈칸·대소문자·한글 꼴 무시)이 같으면 이 기기 곡을 남긴다(음원 자리는 이 기기 것).
@@ -478,6 +500,6 @@ const BackupCore = (() => {
     return _zipP;
   }
 
-  return { SCOPES, ALL_SCOPES, collectLocal, create, download, shareBackup, restore, peek, describe, mergePraise, isDeviceKey, DEVICE_KEYS,
+  return { SCOPES, ALL_SCOPES, collectLocal, create, download, shareBackup, restore, peek, describe, mergeLocal, mergePraise, isDeviceKey, DEVICE_KEYS,
            dateStr, markBackedUp, lastBackupAt, daysSinceBackup, ensureJSZip };
 })();

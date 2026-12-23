@@ -363,11 +363,64 @@ const PrayCrypt = (() => {
   async function unlock(pin) {
     const m = meta();
     if (!m) throw new Error("PIN이 아직 설정되지 않았습니다.");
-    const key = await _derive(pin, m.salt, m.iter);
-    try { if (await _dec(key, m.check) !== CHECK_PLAIN) throw 0; }
-    catch (e) { throw new Error("PIN이 일치하지 않습니다."); }
+    const key = await _keyFor(m, pin);
+    if (!key) {
+      if (await _findOther(pin)) throw new Error("다른 기기에서 정한 PIN입니다. 이 기기의 PIN으로 먼저 열어 주세요.");
+      throw new Error("PIN이 일치하지 않습니다.");
+    }
     _key = key;
     await _migrateTitles();
+    // 다른 기기의 PIN 이 이 기기와 같으면 묻지 않고 옮긴다. 못 옮겨도 이 기기 것은 이미 열렸다
+    if (hasOtherPins()) { try { await _adoptOther(pin); } catch (e) { console.warn("[PrayCrypt] 다른 기기의 비밀기도를 옮기지 못했습니다", e); } }
+  }
+
+  // ── 다른 기기의 백업에서 온 비밀기도 (2026-12-23) ─────────────────────
+  //  백업을 합치면 그 기기의 PIN 정보가 K_OTHERS 에 보관된다(backup-core _keepOwnPin).
+  //  그 PIN 을 넣으면 그 기기의 비밀기도를 이 기기 열쇠로 다시 잠그고, 보관한 것은 버린다.
+  const K_OTHERS = "bible-pray-crypt-others";
+  function _others() { try { return JSON.parse(localStorage.getItem(K_OTHERS) || "[]") || []; } catch (e) { return []; } }
+  function _saveOthers(arr) { if (arr.length) localStorage.setItem(K_OTHERS, JSON.stringify(arr)); else localStorage.removeItem(K_OTHERS); }
+  function hasOtherPins() { return _others().length > 0; }
+
+  // PIN 이 맞으면 열쇠, 틀리면 null
+  async function _keyFor(m, pin) {
+    const key = await _derive(pin, m.salt, m.iter);
+    try { return (await _dec(key, m.check)) === CHECK_PLAIN ? key : null; } catch (e) { return null; }
+  }
+  async function _findOther(pin) {
+    for (const m of _others()) { const key = await _keyFor(m, pin); if (key) return { m, key }; }
+    return null;
+  }
+  // 맞는 PIN 이 있으면 옮긴 건수, 없으면 null
+  async function _adoptOther(pin) {
+    let n = null;
+    for (const m of _others()) {
+      const key = await _keyFor(m, pin);
+      if (!key) continue;
+      const moved = new Map();                                    // id → { from, to, title }
+      for (const it of PrayStore.items()) {
+        if (!it || !it.secret || !it.enc) continue;
+        let plain;
+        try { plain = JSON.parse(await _dec(key, it.enc)); } catch (e) { continue; }   // 이 PIN 의 것이 아니다
+        const to = await _enc(_key, JSON.stringify({ content: plain.content || "", answer: plain.answer || "" }));
+        moved.set(it.id, { from: it.enc, to, title: it.title || plain.title || "" });
+      }
+      // 옮기는 사이 고쳐진 항목은 덮지 않는다
+      if (moved.size) PrayStore.saveItems(PrayStore.items().map(it => {
+        const v = it && moved.get(it.id);
+        return v && v.from === it.enc ? Object.assign({}, it, { enc: v.to, title: v.title }) : it;
+      }));
+      _saveOthers(_others().filter(x => x.salt !== m.salt));
+      n = (n || 0) + moved.size;
+    }
+    return n;
+  }
+  // 이 기기 것이 열린 상태에서 다른 기기의 PIN 으로 연다 → 옮긴 건수
+  async function openOther(pin) {
+    if (!_key) throw new Error("먼저 이 기기의 PIN으로 열어 주세요.");
+    const n = await _adoptOther(pin);
+    if (n === null) throw new Error("PIN이 일치하지 않습니다.");
+    return n;
   }
 
   // 항목의 제목·내용을 암호문으로 교체 / 복원 (PrayStore와 짝)
@@ -421,7 +474,9 @@ const PrayCrypt = (() => {
     for (let i = 0; i < arr.length; i++) {
       const it = arr[i];
       if (!it || !it.secret || !it.enc) continue;
-      const plain = JSON.parse(await _dec(oldKey, it.enc));
+      let plain;
+      try { plain = JSON.parse(await _dec(oldKey, it.enc)); }
+      catch (e) { continue; }                      // 아직 옮기지 않은 다른 기기의 것 — 그대로 둔다
       const reenc = await _enc(newKey, JSON.stringify(plain));
       arr[i] = Object.assign({}, it, { enc: reenc });
       n++;
@@ -440,11 +495,13 @@ const PrayCrypt = (() => {
     const removed = arr.length - kept.length;
     PrayStore.saveItems(kept);
     localStorage.removeItem(K_META);
+    localStorage.removeItem(K_OTHERS);
     _key = null;
     return removed;
   }
 
   // _encForTest: 시험에서 옛 방식 암호문을 만들 때만 쓴다
   return { isSetup, isUnlocked, setup, unlock, lock, encryptItem, decryptItem, changePin, resetForgotten,
+           hasOtherPins, openOther,
            _encForTest: (plain) => _enc(_key, plain) };
 })();

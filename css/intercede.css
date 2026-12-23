@@ -158,3 +158,6 @@
 /* 사람 줄 아래의 기도제목들 */
 .icp-item-t { font-size: 13px; color: var(--text); opacity: 0.85; line-height: 1.45; margin-top: 2px; word-break: keep-all; }
 .icp-item-more { color: var(--dim); font-size: var(--fs-hint); }
+
+/* 사람 상세 창 위에서 여는 창 — 상세 창(z-index 20)보다 위에. 문서 순서에 기대면 뒤에 깔린다(2026-12-23) */
+#icp-pform-overlay, #icp-event-overlay { z-index: 21; }

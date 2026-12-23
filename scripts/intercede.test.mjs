@@ -461,3 +461,64 @@ test("검색 — 이름·관계·가정 이름으로 찾는다(가정 이름이 
   assert.deepEqual(plain(names("  ")), []);
   assert.equal(I.search("본가")[0].house.name, "본가");
 });
+
+// ── 백업 복원 뒤 분류가 두 벌(2026-12-23 대표) ──
+// 앱이 쓰는 진짜 복원 규칙(BackupCore 의 합치기)과 같게: 아이디가 같으면 백업 것, 다르면 덧붙임
+function mergeById(ls, key, incoming) {
+  const map = new Map(JSON.parse(ls.getItem(key) || "[]").map(x => [x.id, x]));
+  incoming.forEach(x => map.set(x.id, x));
+  ls.setItem(key, JSON.stringify([...map.values()]));
+}
+const KEYS = ["bible-pray-icats", "bible-pray-houses", "bible-pray-people"];
+
+test("다른 기기의 백업을 합쳐도 분류는 한 벌, 가정·사람은 그대로", () => {
+  // 폰: 가정을 넣고 요일을 바꾸고 새 중분류를 더했다
+  const phone = fakeStorage();
+  const { IntercedeStore: A } = load(phone);
+  const mission = A.topCats()[3], china = A.subCats(mission.id)[0];
+  A.setCatDays(mission.id, [3, 6]);
+  const mongol = A.addCat({ name: "몽골", parent: mission.id });
+  const h = A.addHouse({ catId: china.id, name: "김 형님" });
+  const p = A.addPerson({ houseId: h.id, name: "김", isHead: true });
+  A.addHouse({ catId: mongol.id, name: "몽골 가정" });
+  // 맥: 한 번 열어 기본 분류만 생긴 상태 + 이 기기에서 넣은 가정 하나
+  const mac = fakeStorage();
+  const { IntercedeStore: B } = load(mac);
+  const fam = B.topCats()[0];
+  B.addHouse({ catId: B.subCats(fam.id)[0].id, name: "맥에서 넣은 가정" });
+  KEYS.forEach(k => mergeById(mac, k, JSON.parse(phone.getItem(k) || "[]")));
+
+  assert.deepEqual(plain(B.topCats().map(c => c.name)), ["가족", "살렘", "홍동성경교실", "선교회", "아낙꾸", "특별"]);
+  const m = B.topCats().find(c => c.name === "선교회");
+  assert.deepEqual(plain(B.subCats(m.id).map(c => c.name)), ["중국", "동남아", "터키", "한국", "몽골"]);
+  assert.deepEqual(plain(m.days), [3, 6]);                         // 가정이 든 쪽의 설정을 남긴다
+  const cn = B.subCats(m.id)[0];
+  assert.deepEqual(plain(B.housesIn(cn.id).map(x => x.name)), ["김 형님"]);
+  assert.equal(B.members(h.id)[0].id, p.id);
+  assert.equal(B.search("맥에서").length, 1);
+  assert.equal(B.search("몽골").length, 1);
+  assert.equal(B.houses().length, 3);
+  // 모든 가정이 실제로 있는 분류에 속한다
+  assert.ok(B.houses().every(x => B.cat(x.catId)));
+  // 같은 백업을 또 합쳐도 그대로
+  KEYS.forEach(k => mergeById(mac, k, JSON.parse(phone.getItem(k) || "[]")));
+  assert.equal(B.topCats().length, 6);
+  assert.equal(B.cats().length, 27);                               // 기본 26 + 몽골
+  assert.equal(B.houses().length, 3);
+  assert.ok(B.houses().every(x => B.cat(x.catId)));
+});
+
+test("다른 대분류 아래의 같은 이름(교회·한국)은 합치지 않는다", () => {
+  const { IntercedeStore: I } = load(fakeStorage());
+  assert.equal(I.cats().filter(c => c.name === "교회").length, 2);
+  assert.equal(I.cats().filter(c => c.name === "한국").length, 2);
+});
+
+test("같은 자리에 같은 이름의 분류는 만들거나 고치지 못한다(한글 꼴이 달라도)", () => {
+  const { IntercedeStore: I } = load(fakeStorage());
+  const fam = I.topCats()[0];
+  assert.throws(() => I.addCat({ name: "친가", parent: fam.id }), /이미/);
+  assert.throws(() => I.addCat({ name: "살렘".normalize("NFD") }), /이미/);
+  assert.throws(() => I.renameCat(I.subCats(fam.id)[1].id, "친가"), /이미/);
+  I.renameCat(I.subCats(fam.id)[0].id, "친가");                     // 자기 이름 그대로는 된다
+});

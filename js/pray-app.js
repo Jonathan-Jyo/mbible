@@ -624,12 +624,20 @@
   // ── 🔒 PIN 잠금 ──────────────────────────────────────────────────────
   let _pinNext = null;
   async function openPin(next) {
+    // 이미 열려 있는데 못 읽는 항목 = 다른 기기의 백업에서 온 것. 그 기기의 PIN 을 한 번 묻는다
+    const other = PrayCrypt.isUnlocked();
+    if (other && !PrayCrypt.hasOtherPins()) {
+      alert("이 내용은 지금 PIN으로 열 수 없습니다.\n예전 판에서 다른 기기의 백업을 합칠 때 PIN 정보가 바뀐 것일 수 있습니다.\n그 복원 전에 만든 백업을 「합치기」로 복원하면 열 수 있습니다.");
+      return;
+    }
     _pinNext = next || null;
     $("#pin-msg").textContent = PrayCrypt.isSetup() ? "비밀기도 열람을 위해 PIN을 입력해 주세요" : "비밀기도용 PIN을 먼저 설정해 주세요 (기도제목에서 🔒를 켜면 설정됩니다)";
+    if (other) $("#pin-msg").textContent = "다른 기기의 백업에서 온 비밀기도입니다. 그 기기에서 정한 PIN을 넣어 주세요 (한 번만 — 다음부터는 이 기기의 PIN으로 열립니다)";
     $("#pin-input").value = "";
     const devBtn = $("#pin-device");
     devBtn.style.display = "none";
     $("#pin-overlay").classList.add("show");
+    if (other) return;
     // 안드로이드: 기억한 PIN 이 있으면 지문·화면 잠금으로 먼저 열어 본다(취소하면 PIN 칸 그대로)
     if (KEEP() && PrayCrypt.isSetup() && await KEEP().deviceAvailable()) {
       devBtn.style.display = "";
@@ -647,6 +655,13 @@
   async function submitPin() {
     try {
       const pin = $("#pin-input").value;
+      if (PrayCrypt.isUnlocked()) {                   // 다른 기기의 PIN — 이 기기가 기억하는 PIN 은 바꾸지 않는다
+        const n = await PrayCrypt.openOther(pin);
+        const then = _pinNext; closePin();
+        toast(`다른 기기의 비밀기도 ${n}건을 이 기기의 PIN으로 옮겼습니다 🔓`);
+        if (then) then(); else render();
+        return;
+      }
       await PrayCrypt.unlock(pin);
       if (KEEP()) await KEEP().afterPinUnlock(pin);   // 기억하고, 손으로 잠근 표시를 푼다
       $("#pin-overlay").classList.remove("show");
@@ -690,7 +705,7 @@
     if (raw.secret) {
       if (!PrayCrypt.isUnlocked()) { openPin(() => shareCardFromDetail()); return; }   // 내 PIN 승인
       it = await PrayCrypt.decryptItem(raw);
-      if (!it) { toast("복호화에 실패했습니다"); return; }
+      if (!it) { openPin(() => shareCardFromDetail()); return; }   // 다른 기기의 PIN 으로 잠긴 것
       pass = prompt("🔒 비밀 기도카드입니다.\n전달용 비밀번호를 정해 주세요 (4자리 이상).\n받는 분께는 파일과 다른 길(전화·말)로 알려 주세요.");
       if (pass === null) return;
       if (!pass || pass.length < 4) { toast("전달용 비밀번호는 4자리 이상이어야 합니다"); return; }
