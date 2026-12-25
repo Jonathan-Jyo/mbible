@@ -34,7 +34,11 @@
     document.body.classList.add("relay-bar-on");
     // rAF는 백그라운드/비활성 탭에서 한없이 미뤄질 수 있어 setTimeout을 쓴다
     setTimeout(() => {
-      if (bar) document.documentElement.style.setProperty("--relay-bar-h", bar.offsetHeight + "px");
+      if (!bar) return;
+      const root = document.documentElement.style;
+      root.setProperty("--relay-bar-h", bar.offsetHeight + "px");
+      // 화면 바닥에서 이 바의 윗선까지 — 다른 떠 있는 것(자동 스크롤 조절 띠)이 이 위에 앉는다
+      root.setProperty("--relay-bar-top", Math.round(window.innerHeight - bar.getBoundingClientRect().top) + "px");
     }, 0);
   }
 
@@ -69,6 +73,7 @@
     bar = css = null;
     document.body.classList.remove("relay-bar-on");
     document.documentElement.style.removeProperty("--relay-bar-h");
+    document.documentElement.style.removeProperty("--relay-bar-top");
   }
 
   function render(st) {

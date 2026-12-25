@@ -151,11 +151,11 @@
   .verse.in-range { background: rgba(201,168,76,0.13); }
   /* 형광펜 팔레트 */
   /* 형광펜 팔레트 — 한 줄(색6 + 커스텀 + 지우개 + 전체삭제)로 폰 화면에 맞춤 */
-  /* 형광펜 팔레트 — 음악 미니바(z-index 500)보다 위에 올려 그 위를 덮는다.
-     형광펜을 칠하는 동안 미니바를 조작할 일이 없으므로 가려도 무방하다(사용자 확정).
-     그래서 미니바가 떠 있어도 팔레트는 자리를 옮기지 않고 늘 같은 높이에 온다. */
+  /* 형광펜 색 판 — 소리 미니바(js/relay-bar.js)가 떠 있으면 그 위에 앉는다.
+     (예전에는 가려도 된다고 정했으나, v6.22.9 에서 대표 요청으로 바꿈) */
   .hl-palette { position: fixed; left: max(8px, calc(50% - var(--read-w) / 2)); right: max(8px, calc(50% - var(--read-w) / 2)); bottom: calc(70px + env(safe-area-inset-bottom)); z-index: 600; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 6px; display: none; box-shadow: 0 8px 24px rgba(0,0,0,0.4); }
   .hl-palette.show { display: block; }
+  body.relay-bar-on .hl-palette { bottom: calc(var(--relay-bar-top, 130px) + 8px); }
   .hl-sw-row { display: flex; gap: 5px; justify-content: center; align-items: center; }
   .hl-sw { flex: 0 0 auto; width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--line); cursor: pointer; padding: 0; }
   .hl-sw.on { border-color: var(--text); box-shadow: 0 0 0 2px var(--gold); }
@@ -856,6 +856,14 @@
     display: flex; align-items: center; gap: 4px;
     border-radius: 999px; background: var(--bg2); color: var(--gold); border: 1px solid var(--gold); box-shadow: 0 2px 8px rgba(0,0,0,0.15); }
   .auto-scroll-badge[hidden] { display: none; }
+  /* v6.22.9 — 소리 미니바(js/relay-bar.js)가 떠 있으면 그 위에 앉는다(윗선은 미니바가 재서 준다). 안내 글은 띠 위로 */
+  body.relay-bar-on .auto-scroll-badge { bottom: calc(var(--relay-bar-top, 130px) + 8px); }
+  body.relay-bar-on .toast { bottom: calc(var(--relay-bar-top, 130px) + 66px); }
+  /* 형광펜을 쓰는 동안은 색 판(높이 50px) 위로 한 칸 더 */
+  body.hl-mode .auto-scroll-badge { bottom: calc(128px + env(safe-area-inset-bottom)); }
+  body.hl-mode .toast { bottom: calc(186px + env(safe-area-inset-bottom)); }
+  body.hl-mode.relay-bar-on .auto-scroll-badge { bottom: calc(var(--relay-bar-top, 130px) + 66px); }
+  body.hl-mode.relay-bar-on .toast { bottom: calc(var(--relay-bar-top, 130px) + 124px); }
   .auto-scroll-badge button { min-width: 44px; min-height: 40px; padding: 0 12px; border: none; border-radius: 999px;
     background: transparent; color: var(--gold); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
   .auto-scroll-badge button:active { background: color-mix(in srgb, var(--gold) 22%, transparent); }
@@ -1359,7 +1367,7 @@
 <div class="toast" id="toast"></div>
 
 
-<script src="js/version.js?v=2"></script>
+<script src="js/version.js?v=3"></script>
   <script src="js/welcome.js?v=2"></script>
 <script src="lib/sqljs/sql-wasm.js?v=2"></script>
 <script src="js/bdb-store.js?v=9"></script>
@@ -1377,7 +1385,7 @@
 <script src="js/tj-audio.js?v=7"></script>
 <script src="js/play-engine.js?v=9"></script>
 <script src="js/reader-listen.js?v=8"></script>
-<script src="js/relay-bar.js?v=5"></script>
+<script src="js/relay-bar.js?v=6"></script>
 <script src="lib/jszip.min.js"></script>
 <script src="js/hymn-source.js?v=1"></script>
 <script src="js/broken-name.js?v=1"></script>
@@ -5721,7 +5729,7 @@ function _syncHlPadding() {
     if (main) main.style.paddingBottom = pad;
     // 저서 창은 아래에 쪽 넘김 줄이 따로 있어 팔레트가 그 위에 뜬다 — 본문
     // 마지막 줄만 팔레트 높이만큼 밀어 두면 가려지지 않는다
-    if (eb) eb.style.paddingBottom = Math.round(pal.getBoundingClientRect().height + 16) + "px";
+    if (eb) eb.style.paddingBottom = Math.round(pal.getBoundingClientRect().height + 16 + _relayExtraPx()) + "px";
   }, 0);
 }
 function applyHl(color) {

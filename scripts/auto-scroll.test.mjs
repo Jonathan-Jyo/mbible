@@ -136,3 +136,40 @@ test("화면 — ⏬ 단추가 본문 위 묶음과 화잇 저서 창 머리줄�
   assert.equal(btns.length, 2);
   assert.match(html, /\.auto-scroll-badge button \{[^}]*min-height: 40px/);   // 손가락 크기
 });
+
+// v6.22.9 — 소리 미니바(js/relay-bar.js)가 떠 있으면 조절 띠가 그 밑에 깔렸다
+test("소리 미니바 — 막대 윗선을 재서 --relay-bar-top 으로 남기고, 끄면 지운다", () => {
+  const code = fs.readFileSync(new URL("../js/relay-bar.js", import.meta.url), "utf8");
+  const props = {}, cls = new Set();
+  const make = () => ({
+    offsetHeight: 56, querySelector: () => ({ addEventListener() {} }), remove() {},
+    getBoundingClientRect: () => ({ top: 740, bottom: 796, height: 56 })
+  });
+  let send;
+  vm.runInNewContext(code, {
+    PraiseStore: {}, setTimeout: (fn) => fn(),
+    PlayEngine: { state: { ids: ["a"], title: "가" }, subscribe: (fn) => { send = fn; }, adoptRelay() {}, cmd() {} },
+    window: { innerHeight: 892, addEventListener() {} },
+    document: {
+      querySelector: () => null, createElement: make, head: { appendChild() {} },
+      body: { appendChild() {}, classList: { add: (c) => cls.add(c), remove: (c) => cls.delete(c) } },
+      documentElement: { style: { setProperty: (k, v) => { props[k] = v; }, removeProperty: (k) => { delete props[k]; } } }
+    }
+  });
+  assert.equal(props["--relay-bar-top"], "152px");         // 892 − 740
+  assert.equal(props["--relay-bar-h"], "56px");
+  send({ ev: "stop", ids: [] });
+  assert.equal(cls.has("relay-bar-on"), false);
+  assert.deepEqual(props, {});
+});
+
+test("소리 미니바 — 조절 띠와 안내 글이 막대 위로 올라간다", () => {
+  assert.match(html, /body\.relay-bar-on \.auto-scroll-badge \{ bottom: calc\(var\(--relay-bar-top, \d+px\) \+ 8px\)/);
+  assert.match(html, /body\.relay-bar-on \.toast \{ bottom: calc\(var\(--relay-bar-top, \d+px\) \+ 66px\)/);
+});
+
+test("형광펜 색 판도 소리 미니바 위로 — 그때 조절 띠는 색 판 위로 비킨다", () => {
+  assert.match(html, /body\.relay-bar-on \.hl-palette \{ bottom: calc\(var\(--relay-bar-top, \d+px\) \+ 8px\)/);
+  assert.match(html, /body\.hl-mode \.auto-scroll-badge \{ bottom: calc\(128px \+ env\(safe-area-inset-bottom\)\)/);
+  assert.match(html, /body\.hl-mode\.relay-bar-on \.auto-scroll-badge \{ bottom: calc\(var\(--relay-bar-top, \d+px\) \+ 66px\)/);
+});
