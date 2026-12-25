@@ -1,7 +1,7 @@
 // ============================================================================
 // RelayBar — 자체 플레이어가 없는 화면(성경읽기·허브)에서 지금 도는 찬양을 조절하는 최소 미니바.
 // ----------------------------------------------------------------------------
-// 소리는 재생 엔진이 낸다(js/play-engine.js). 이 바는 리모컨이다 — 곡 이름·▶⏸·⏭·✕ 만 둔다.
+// 소리는 재생 엔진이 낸다(js/play-engine.js). 이 바는 리모컨이다 — 곡 이름·▶⏸·⏮·⏭·✕ 만 둔다.
 // 엔진에 재생 목록이 있을 때만 나타난다.
 //  · 안드로이드 앱: 엔진이 화면 밖에서 계속 돌고 있어, 이 화면이 열려도 소리가 끊기지 않는다
 //  · 브라우저: 앞 화면이 PlayRelay 로 넘겨준 재생을 이어받아 이 화면에서 튼다
@@ -48,15 +48,16 @@
     bar.innerHTML =
       '<button id="rb-toggle" aria-label="재생/일시정지">▶</button>' +
       '<div id="rb-title"></div>' +
+      '<button id="rb-prev" aria-label="이전 곡">⏮</button>' +
       '<button id="rb-next" aria-label="다음 곡">⏭</button>' +
       '<button id="rb-close" aria-label="끄기">✕</button>';
     css = document.createElement("style");
     css.textContent =
       "#relay-bar{position:fixed;left:10px;right:10px;z-index:500;bottom:" + bottomCss() + ";" +
-      "display:flex;align-items:center;gap:8px;background:var(--surface,var(--card,#202544));" +
+      "display:flex;align-items:center;gap:4px;background:var(--surface,var(--card,#202544));" +
       "border:1px solid var(--line,rgba(255,255,255,.14));border-radius:14px;padding:9px 12px;" +
       "box-shadow:0 4px 16px rgba(0,0,0,.35);font-family:-apple-system,'Apple SD Gothic Neo','Noto Sans KR',sans-serif;}" +
-      "#relay-bar button{background:none;border:none;color:var(--text,#e8e9f0);font-size:17px;cursor:pointer;padding:2px 6px;flex-shrink:0;}" +
+      "#relay-bar button{background:none;border:none;color:var(--text,#e8e9f0);font-size:17px;cursor:pointer;padding:2px 6px;min-width:36px;flex-shrink:0;}" +
       "#rb-toggle{color:var(--gold,#d9b45b);font-size:19px;}" +
       "#rb-close{color:var(--dim,#8b90a8);font-size:13px;}" +
       "#rb-title{flex:1;min-width:0;font-size:13px;font-weight:700;color:var(--text,#e8e9f0);" +
@@ -64,6 +65,7 @@
     document.head.appendChild(css);
     document.body.appendChild(bar);
     bar.querySelector("#rb-toggle").addEventListener("click", () => E.cmd("toggle"));
+    bar.querySelector("#rb-prev").addEventListener("click", () => E.cmd("prev"));
     bar.querySelector("#rb-next").addEventListener("click", () => E.cmd("next"));
     bar.querySelector("#rb-close").addEventListener("click", () => E.cmd("stop"));
     markHeight();
